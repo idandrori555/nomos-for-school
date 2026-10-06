@@ -32,22 +32,17 @@ int main()
                 .send();
           });
 
+  app.get("/users/:id", [](const Request &req, auto &res)
+          {
+            std::cout << "User ID: " << req.params.at("id") << std::endl;
+            res.status(200).body("User ID: " + req.params.at("id")).send();
+          });
+
   // Serve static assets natively
   app.get("/html", [](const auto &, Response &res)
           {
             res.file("public/index.html").send();
           });
-
-  app.all("/api", [](const Request &req, Response &res)
-          {
-            std::cout << "Body: " << req.body << std::endl;
-            res.status(200).body("ALL HIT!").send();
-          });
-
-  app.post("/api", [](const auto &, Response &res)
-           {
-             res.status(200).body("POST HIT!").send();
-           });
 
   // Start listening on port 1234
   app.listen(1234, [](auto port)

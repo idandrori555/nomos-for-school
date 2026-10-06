@@ -16,61 +16,162 @@ void App::listen(port_t port, NomosListenCallback callback)
   if (callback)
     callback(port);
 
+  // Runs a route's handler chain; each handler must call next() to continue.
+  // (Simple 2-arg handlers are wrapped to auto-call next, see wrap_handler.)
+  auto run_chain = [](const http::Request &req, http::Response &res, const std::vector<NomosRouteHandler> &handlers)
+  {
+    if (handlers.empty())
+      return;
+
+    auto dispatch = [&](auto &self, size_t idx) -> void
+    {
+      if (idx >= handlers.size())
+        return;
+      NomosNextFunction next = [&self, idx]()
+      {
+        self(self, idx + 1);
+      };
+      handlers[idx](req, res, next);
+    };
+    dispatch(dispatch, 0);
+  };
+
+  // Finds handlers for method+path, supporting ":param" segments.
+  // On match, fills req.params. Exact matches win over param matches.
+  auto find_handlers = [this](std::string_view method, http::Request &req) -> const std::vector<NomosRouteHandler> *
+  {
+    auto method_it = m_routes.find(std::string(method));
+    if (method_it == m_routes.end())
+      return nullptr;
+
+    // 1. Exact match first (cheapest and most common).
+    if (auto path_it = method_it->second.find(req.path); path_it != method_it->second.end())
+    {
+      req.params.clear();
+      return &path_it->second;
+    }
+
+    // 2. Parameterized patterns ("/users/:id").
+    for (auto &entry : method_it->second)
+    {
+      std::unordered_map<std::string, std::string> params;
+      if (match_route(entry.first, req.path, params))
+      {
+        req.params = std::move(params);
+        return &entry.second;
+      }
+    }
+    return nullptr;
+  };
+
   while (true)
   {
     socket_t client_fd = engine.accept_connection();
     if (client_fd == consts::INVALID_SOCKET)
       continue;
 
-    m_thread_pool.enqueue([this, client_fd]()
+    m_thread_pool.enqueue([this, client_fd, run_chain, find_handlers]()
                           {
                             std::string raw_request = internal::SocketEngine::read_request(client_fd);
                             http::Response res{client_fd};
 
-                            if (auto req = http::HttpParser::parse(raw_request); req.has_value())
+                            auto req = http::HttpParser::parse(raw_request);
+                            if (!req.has_value())
                             {
-                              execute_all_middleware(*req, res);
-
-                              bool route_found = false;
-
-                              // Try matching the specific HTTP method first
-                              if (auto method_it = m_routes.find(req->method); method_it != m_routes.end())
-                              {
-                                if (auto path_it = method_it->second.find(req->path); path_it != method_it->second.end())
-                                {
-                                  for (const auto &handler : path_it->second)
-                                    handler(*req, res);
-
-                                  route_found = true;
-                                }
-                              }
-
-                              // Fall back to universal "ALL" routes if no specific method matched
-                              if (!route_found)
-                              {
-                                if (auto all_it = m_routes.find(std::string(consts::HTTP_METHOD_ALL)); all_it != m_routes.end())
-                                  if (auto path_it = all_it->second.find(req->path); path_it != all_it->second.end())
-                                  {
-                                    for (const auto &handler : path_it->second)
-                                      handler(*req, res);
-
-                                    route_found = true;
-                                  }
-                              }
-
-                              // Send 404 if no path profiles matched
-                              if (!route_found)
-                                res.status(consts::HTTP_STATUS_NOT_FOUND).send("Not Found!");
+                              res.status(consts::HTTP_STATUS_BAD_REQUEST).send("Bad Request!");
+                              internal::SocketEngine::close_connection(client_fd);
+                              return;
                             }
+
+                            execute_all_middleware(*req, res);
+
+                            bool route_found = false;
+
+                            // Try matching the specific HTTP method first
+                            if (auto handlers = find_handlers(req->method, *req); handlers != nullptr)
+                            {
+                              run_chain(*req, res, *handlers);
+                              route_found = true;
+                            }
+
+                            // Fall back to universal "ALL" routes if no specific method matched
+                            if (!route_found)
+                            {
+                              if (auto handlers = find_handlers(std::string(consts::HTTP_METHOD_ALL), *req);
+                                  handlers != nullptr)
+                              {
+                                run_chain(*req, res, *handlers);
+                                route_found = true;
+                              }
+                            }
+
+                            // Send 404 if no path profiles matched
+                            if (!route_found)
+                              res.status(consts::HTTP_STATUS_NOT_FOUND).send("Not Found!");
 
                             internal::SocketEngine::close_connection(client_fd);
                           });
   }
 }
 
-void App::add_route(std::string_view method, std::string_view path, NomosHandler handler)
+void App::add_route(std::string_view method, std::string_view path, NomosRouteHandler handler)
 {
   m_routes[std::string(method)][std::string(path)].push_back(std::move(handler));
+}
+
+bool App::match_route(std::string_view pattern, std::string_view path,
+                      std::unordered_map<std::string, std::string> &out_params) noexcept
+{
+  out_params.clear();
+
+  // Fast path: no params in pattern -> exact match only.
+  if (pattern.find(':') == std::string_view::npos)
+    return pattern == path;
+
+  auto next_segment = [](std::string_view s, size_t pos) -> std::pair<std::string_view, size_t>
+  {
+    if (pos >= s.size() || s[pos] != '/')
+      return {{}, std::string_view::npos};
+    size_t end = s.find('/', pos + 1);
+    std::string_view seg = (end == std::string_view::npos) ? s.substr(pos + 1) : s.substr(pos + 1, end - (pos + 1));
+    return {seg, end};
+  };
+
+  size_t pi = 0, qi = 0;
+  while (true)
+  {
+    bool p_end = (pi >= pattern.size());
+    bool q_end = (qi >= path.size());
+    if (p_end && q_end)
+      return true;
+    if (p_end != q_end)
+      return false;
+
+    auto [p_seg, p_next] = next_segment(pattern, pi);
+    auto [q_seg, q_next] = next_segment(path, qi);
+    if (p_seg.data() == nullptr || q_seg.data() == nullptr)
+      return false;
+
+    if (!p_seg.empty() && p_seg.front() == ':')
+    {
+      // ":name" matches any single non-empty segment (URL-decoded already at parse time for query only,
+      // so decode here for path values).
+      if (q_seg.empty() || p_seg.size() < 2)
+        return false;
+      out_params.emplace(std::string(p_seg.substr(1)), http::HttpParser::url_decode(q_seg));
+    }
+    else if (p_seg != q_seg)
+    {
+      return false;
+    }
+
+    if (p_next == std::string_view::npos && q_next == std::string_view::npos)
+      return true;
+    if ((p_next == std::string_view::npos) != (q_next == std::string_view::npos))
+      return false;
+    pi = p_next;
+    qi = q_next;
+  }
 }
 
 void App::execute_all_middleware(http::Request &req, http::Response &res)
@@ -80,16 +181,21 @@ void App::execute_all_middleware(http::Request &req, http::Response &res)
 
   auto dispatch = [&](auto &self, size_t idx) -> void
   {
+    // Skip path-scoped middleware whose prefix doesn't match.
+    while (idx < m_middleware.size() && !m_middleware[idx].prefix.empty() &&
+           req.path.compare(0, m_middleware[idx].prefix.size(), m_middleware[idx].prefix) != 0)
+      ++idx;
+
     if (idx >= m_middleware.size())
       return;
 
-    auto &current_middleware = m_middleware[idx];
-    auto next = [idx, &self]()
+    auto &entry = m_middleware[idx];
+    NomosNextFunction next = [idx, &self]()
     {
       self(self, idx + 1);
     };
 
-    current_middleware(req, res, next);
+    entry.fn(req, res, next);
   };
 
   dispatch(dispatch, 0);
@@ -97,22 +203,12 @@ void App::execute_all_middleware(http::Request &req, http::Response &res)
 
 void App::use(NomosMiddleware handler)
 {
-  m_middleware.push_back(std::move(handler));
+  m_middleware.push_back(MiddlewareEntry{"", std::move(handler)});
 }
 
-void App::get(std::string_view path, NomosHandler handler)
+void App::use(std::string_view prefix, NomosMiddleware handler)
 {
-  add_route(consts::HTTP_METHOD_GET, path, std::move(handler));
-}
-
-void App::post(std::string_view path, NomosHandler handler)
-{
-  add_route(consts::HTTP_METHOD_POST, path, std::move(handler));
-}
-
-void App::all(std::string_view path, NomosHandler handler)
-{
-  add_route(consts::HTTP_METHOD_ALL, path, std::move(handler));
+  m_middleware.push_back(MiddlewareEntry{std::string(prefix), std::move(handler)});
 }
 
 }; // namespace nomos

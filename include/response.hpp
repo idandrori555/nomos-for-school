@@ -26,7 +26,10 @@ public:
   Response &headers(const types::Headers &headers) noexcept;
   Response &header(const std::string &key, const std::string &value) noexcept;
   Response &body(std::string body) noexcept;
+  Response &json(std::string_view json_body) noexcept;
   Response &file(std::string_view file_path) noexcept;
+  void redirect(std::string_view url, types::status_t status = 302) noexcept;
+  void send_status(types::status_t status) noexcept;
   void send(std::string_view response = "") const noexcept;
 };
 } // namespace nomos::http

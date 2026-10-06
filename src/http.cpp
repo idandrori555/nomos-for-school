@@ -81,8 +81,8 @@ std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
 
   std::string_view start_line = raw_http.substr(0, first_line_end);
 
-  std::string_view method, path, version;
-  if (!parse_start_line(start_line, method, path, version))
+  std::string_view method, target, version;
+  if (!parse_start_line(start_line, method, target, version))
     return std::nullopt;
 
   size_t header_end = raw_http.find("\r\n\r\n");
@@ -96,7 +96,190 @@ std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
   }
   Headers headers = parse_headers(remaining_headers);
 
-  return Request{std::string(method), std::string(path), std::string(version), std::string(body), headers};
+  // Split target into path + query string so "/users?a=b" routes as "/users".
+  std::string path;
+  std::unordered_map<std::string, std::string> query;
+  if (size_t q = target.find('?'); q != std::string_view::npos)
+  {
+    path = std::string(target.substr(0, q));
+    std::string_view qs = target.substr(q + 1);
+    // Drop fragment if a client ever sends one.
+    if (size_t h = qs.find('#'); h != std::string_view::npos)
+      qs = qs.substr(0, h);
+    size_t pos = 0;
+    while (pos <= qs.size())
+    {
+      size_t amp = qs.find('&', pos);
+      std::string_view pair = (amp == std::string_view::npos) ? qs.substr(pos) : qs.substr(pos, amp - pos);
+      if (!pair.empty())
+      {
+        size_t eq = pair.find('=');
+        std::string key = url_decode(eq == std::string_view::npos ? pair : pair.substr(0, eq));
+        std::string val = (eq == std::string_view::npos) ? "" : url_decode(pair.substr(eq + 1));
+        if (!key.empty())
+          query.emplace(std::move(key), std::move(val));
+      }
+      if (amp == std::string_view::npos)
+        break;
+      pos = amp + 1;
+    }
+  }
+  else
+  {
+    path = std::string(target);
+  }
+  if (path.empty())
+    path = "/";
+
+  // Parse Cookie header(s): "a=1; b=2".
+  std::unordered_map<std::string, std::string> cookies;
+  for (const auto &h : headers)
+  {
+    // Header names are case-insensitive; accept any casing of "Cookie".
+    std::string lower;
+    lower.reserve(h.key.size());
+    for (char c : h.key)
+      lower.push_back(static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c));
+    if (lower != "cookie")
+      continue;
+    std::string_view rest{h.value};
+    size_t pos = 0;
+    while (pos < rest.size())
+    {
+      while (pos < rest.size() && (rest[pos] == ' ' || rest[pos] == ';'))
+        ++pos;
+      size_t end = rest.find(';', pos);
+      std::string_view part = (end == std::string_view::npos) ? rest.substr(pos) : rest.substr(pos, end - pos);
+      size_t eq = part.find('=');
+      if (eq != std::string_view::npos)
+      {
+        std::string_view k = part.substr(0, eq);
+        std::string_view v = part.substr(eq + 1);
+        while (!k.empty() && k.front() == ' ')
+          k.remove_prefix(1);
+        while (!k.empty() && k.back() == ' ')
+          k.remove_suffix(1);
+        while (!v.empty() && v.front() == ' ')
+          v.remove_prefix(1);
+        while (!v.empty() && v.back() == ' ')
+          v.remove_suffix(1);
+        if (!k.empty())
+          cookies.emplace(std::string(k), url_decode(v));
+      }
+      if (end == std::string_view::npos)
+        break;
+      pos = end + 1;
+    }
+  }
+
+  return Request{std::string(method), std::move(path), std::string(version), std::string(body), headers, std::move(query),
+                 std::move(cookies)};
+}
+
+std::string HttpParser::url_decode(std::string_view encoded) noexcept
+{
+  std::string out;
+  out.reserve(encoded.size());
+  for (size_t i = 0; i < encoded.size(); ++i)
+  {
+    char c = encoded[i];
+    if (c == '+')
+    {
+      out.push_back(' ');
+    }
+    else if (c == '%' && i + 2 < encoded.size() + 1)
+    {
+      auto hex = [](char h) -> int
+      {
+        if (h >= '0' && h <= '9')
+          return h - '0';
+        if (h >= 'a' && h <= 'f')
+          return h - 'a' + 10;
+        if (h >= 'A' && h <= 'F')
+          return h - 'A' + 10;
+        return -1;
+      };
+      if (i + 2 < encoded.size())
+      {
+        int hi = hex(encoded[i + 1]);
+        int lo = hex(encoded[i + 2]);
+        if (hi >= 0 && lo >= 0)
+        {
+          out.push_back(static_cast<char>((hi << 4) | lo));
+          i += 2;
+          continue;
+        }
+      }
+      out.push_back(c);
+    }
+    else
+    {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
+namespace
+{
+bool header_name_eq(std::string_view a, std::string_view b) noexcept
+{
+  if (a.size() != b.size())
+    return false;
+  for (size_t i = 0; i < a.size(); ++i)
+  {
+    char ca = a[i];
+    char cb = b[i];
+    if (ca >= 'A' && ca <= 'Z')
+      ca = static_cast<char>(ca + ('a' - 'A'));
+    if (cb >= 'A' && cb <= 'Z')
+      cb = static_cast<char>(cb + ('a' - 'A'));
+    if (ca != cb)
+      return false;
+  }
+  return true;
+}
+} // namespace
+
+std::optional<std::string> Request::get_header(std::string_view name) const noexcept
+{
+  for (const auto &h : headers)
+  {
+    if (header_name_eq(h.key, name))
+      return h.value;
+  }
+  return std::nullopt;
+}
+
+std::string Request::header_or(std::string_view name, std::string_view fallback) const noexcept
+{
+  if (auto v = get_header(name))
+    return *v;
+  return std::string(fallback);
+}
+
+std::string Request::query_param(std::string_view name, std::string_view fallback) const noexcept
+{
+  auto it = query.find(std::string(name));
+  if (it != query.end())
+    return it->second;
+  return std::string(fallback);
+}
+
+std::string Request::param(std::string_view name, std::string_view fallback) const noexcept
+{
+  auto it = params.find(std::string(name));
+  if (it != params.end())
+    return it->second;
+  return std::string(fallback);
+}
+
+std::string Request::cookie(std::string_view name, std::string_view fallback) const noexcept
+{
+  auto it = cookies.find(std::string(name));
+  if (it != cookies.end())
+    return it->second;
+  return std::string(fallback);
 }
 
 Response::Response(types::socket_t client_fd) noexcept : m_client_fd(client_fd), m_status(consts::HTTP_STATUS_OK)
@@ -124,6 +307,18 @@ std::string Response::get_status_line(types::status_t status) noexcept
   case consts::HTTP_STATUS_OK:
     return "HTTP/1.1 200 OK";
 
+  case consts::HTTP_STATUS_CREATED:
+    return "HTTP/1.1 201 Created";
+
+  case consts::HTTP_STATUS_NO_CONTENT:
+    return "HTTP/1.1 204 No Content";
+
+  case consts::HTTP_STATUS_MOVED_PERMANENTLY:
+    return "HTTP/1.1 301 Moved Permanently";
+
+  case consts::HTTP_STATUS_FOUND:
+    return "HTTP/1.1 302 Found";
+
   case consts::HTTP_STATUS_BAD_REQUEST:
     return "HTTP/1.1 400 Bad Request";
 
@@ -148,7 +343,25 @@ std::string_view Response::get_content_type(std::string_view file_path) noexcept
   else if (file_path.ends_with(".js"))
     return "application/javascript";
 
-  else if (file_path.ends_with(".html"))
+  else if (file_path.ends_with(".json"))
+    return "application/json";
+
+  else if (file_path.ends_with(".png"))
+    return "image/png";
+
+  else if (file_path.ends_with(".jpg") || file_path.ends_with(".jpeg"))
+    return "image/jpeg";
+
+  else if (file_path.ends_with(".svg"))
+    return "image/svg+xml";
+
+  else if (file_path.ends_with(".ico"))
+    return "image/x-icon";
+
+  else if (file_path.ends_with(".txt"))
+    return "text/plain";
+
+  else if (file_path.ends_with(".html") || file_path.ends_with(".htm"))
     return "text/html";
   else
     return DEFAULT_CONTENT_TYPE;
@@ -170,7 +383,7 @@ Response &Response::headers(const types::Headers &headers) noexcept
 
 Response &Response::header(const std::string &key, const std::string &value) noexcept
 {
-  if (key.empty() || value.empty())
+  if (key.empty())
     return *this;
 
   for (auto &header : m_headers)
@@ -193,20 +406,67 @@ Response &Response::body(std::string body) noexcept
   return *this;
 }
 
+Response &Response::json(std::string_view json_body) noexcept
+{
+  header("Content-Type", "application/json");
+  m_body = std::string(json_body);
+  return *this;
+}
+
 Response &Response::file(std::string_view file_path) noexcept
 {
   // Set correct content type
   header("Content-Type", std::string{get_content_type(file_path)});
 
-  std::ifstream file{file_path.data()};
+  // NOTE: string_view may not be null-terminated, so materialize it first.
+  std::string path{file_path};
+  std::ifstream file{path, std::ios::binary};
   if (!file.is_open() || !file.good())
   {
-    std::cerr << "Error opening file: " << file_path << std::endl;
+    std::cerr << "Error opening file: " << path << std::endl;
+    m_status = consts::HTTP_STATUS_NOT_FOUND;
+    m_body = "Not Found!";
     return *this;
   }
 
   m_body = std::string{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
   return *this;
+}
+
+void Response::redirect(std::string_view url, types::status_t status) noexcept
+{
+  if (status != consts::HTTP_STATUS_MOVED_PERMANENTLY && status != consts::HTTP_STATUS_FOUND)
+    status = consts::HTTP_STATUS_FOUND;
+  m_status = status;
+  header("Location", std::string(url));
+  send();
+}
+
+void Response::send_status(types::status_t status) noexcept
+{
+  m_status = status;
+  // Minimal status-text body (express' res.sendStatus equivalent).
+  switch (status)
+  {
+  case consts::HTTP_STATUS_OK:
+    send("OK");
+    break;
+  case consts::HTTP_STATUS_CREATED:
+    send("Created");
+    break;
+  case consts::HTTP_STATUS_NO_CONTENT:
+    send("");
+    break;
+  case consts::HTTP_STATUS_BAD_REQUEST:
+    send("Bad Request");
+    break;
+  case consts::HTTP_STATUS_NOT_FOUND:
+    send("Not Found");
+    break;
+  default:
+    send("Internal Server Error");
+    break;
+  }
 }
 
 void Response::send(std::string_view response) const noexcept

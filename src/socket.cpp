@@ -69,16 +69,57 @@ socket_t SocketEngine::accept_connection(void) noexcept
 // read request
 std::string SocketEngine::read_request(socket_t client_fd)
 {
+  std::string out;
+  out.reserve(consts::MAX_CHUNK_SIZE);
   std::array<char, consts::MAX_CHUNK_SIZE> buffer{};
-#ifdef NOMOS_IS_WINDOWS
-  long bytes_read = recv(client_fd, buffer.data(), static_cast<int>(buffer.size() - 1), 0);
-#else
-  long bytes_read = read(client_fd, buffer.data(), buffer.size() - 1);
-#endif
-  if (bytes_read <= 0)
-    return "";
 
-  return std::string(buffer.data(), bytes_read);
+  // Read at least one chunk, then keep draining while the peer filled our
+  // buffer (truncated bodies otherwise). Caps total size to avoid OOM.
+  constexpr size_t MAX_REQUEST_BYTES = 1 << 20; // 1 MiB
+  while (out.size() < MAX_REQUEST_BYTES)
+  {
+#ifdef NOMOS_IS_WINDOWS
+    long bytes_read = recv(client_fd, buffer.data(), static_cast<int>(buffer.size() - 1), 0);
+#else
+    long bytes_read = read(client_fd, buffer.data(), buffer.size() - 1);
+#endif
+    if (bytes_read <= 0)
+      break;
+
+    out.append(buffer.data(), static_cast<size_t>(bytes_read));
+
+    // Short read => peer (likely) has no more data ready right now.
+    if (static_cast<size_t>(bytes_read) < buffer.size() - 1)
+      break;
+
+    // Full chunk: check if we already have the full request (headers +
+    // Content-Length body). If yes, stop instead of blocking on more reads.
+    size_t header_end = out.find("\r\n\r\n");
+    if (header_end != std::string::npos)
+    {
+      size_t body_len = out.size() - (header_end + 4);
+      size_t content_len = 0;
+      size_t cl = out.find("Content-Length:");
+      if (cl == std::string::npos)
+        cl = out.find("content-length:");
+      if (cl != std::string::npos && cl < header_end)
+      {
+        try
+        {
+          size_t vstart = out.find(':', cl) + 1;
+          content_len = static_cast<size_t>(std::stoul(out.substr(vstart, header_end - vstart)));
+        }
+        catch (...)
+        {
+          content_len = 0;
+        }
+      }
+      if (body_len >= content_len)
+        break;
+    }
+  }
+
+  return out;
 };
 
 // send response
