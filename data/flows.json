@@ -1,0 +1,1 @@
+[{"id":"hello","trigger":{"method":"DELETE","path":"/abc"},"blocks":[{"type":"respond","body":"Hello {{params.name}}!","status":"200"}]}]

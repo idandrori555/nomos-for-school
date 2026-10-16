@@ -1,34 +1,64 @@
+#include "flow.hpp"
 #include "http.hpp"
 #include "nomos.hpp"
 #include "types.hpp"
+#include <fstream>
 #include <iostream>
+
+namespace
+{
+// Serves examples/public/* regardless of CWD (examples/, repo root, or build/).
+bool serve_public(nomos::http::Response &res, const std::string &filename)
+{
+  std::string paths[] = {
+      "public/" + filename,                // CWD=examples/
+      "examples/public/" + filename,       // CWD=repo root
+      "../examples/public/" + filename,    // CWD=build/
+      "../../examples/public/" + filename, // CWD=build subdir
+  };
+  for (const auto &p : paths)
+  {
+    std::ifstream probe(p, std::ios::binary);
+    if (probe.good())
+    {
+      res.file(p).send();
+      return true;
+    }
+  }
+  res.status(404).body("Builder asset missing: " + filename).send();
+  return false;
+}
+} // namespace
 
 int main()
 {
   using namespace nomos;
   using namespace nomos::http;
 
+  static flow::FlowStore g_flows;
+  g_flows.load_default();
+
   App app;
 
   // Simple logging middleware
-  app.use([](const Request &req, auto &, auto next)
-          {
-            std::cout << "[" << req.method << "] " << req.path << std::endl;
-            next();
-          });
+  // app.use([](const Request &req, auto &, auto next)
+  //         {
+  //           std::cout << "[" << req.method << "] " << req.path << std::endl;
+  //           next();
+  //         });
 
-  app.use([](const auto &, auto &, auto next)
-          {
-            std::cout << "Second Middleware" << std::endl;
-            next();
-          });
+  // app.use([](const auto &, auto &, auto next)
+  //         {
+  //           std::cout << "Second Middleware" << std::endl;
+  //           next();
+  //         });
 
   app.get("/", [](const auto &, Response &res)
           {
             res.status(200)
                 .header("X-Framework", "Nomos")
                 .header("X-Version", "0.1.0")
-                .body("Hello from C++23!")
+                .body("Hello from C++23! Open <a href=\"/builder\">/builder</a> for the visual backend builder.")
                 .send();
           });
 
@@ -41,14 +71,63 @@ int main()
   // Serve static assets natively
   app.get("/html", [](const auto &, Response &res)
           {
-            res.file("public/index.html").send();
+            if (!serve_public(res, "index.html"))
+              return;
           });
+
+  // ---- Visual builder GUI ----
+  app.get("/builder", [](const auto &, Response &res)
+          {
+            serve_public(res, "builder.html");
+          });
+  app.get("/builder.js", [](const auto &, Response &res)
+          {
+            serve_public(res, "builder.js");
+          });
+  app.get("/builder.css", [](const auto &, Response &res)
+          {
+            serve_public(res, "builder.css");
+          });
+
+  // ---- Flow API (the GUI's protocol) ----
+  app.get("/api/flows", [](const auto &, Response &res)
+          {
+            res.json(g_flows.to_json()).send();
+          });
+
+  app.post("/api/flows", [](const Request &req, Response &res)
+           {
+             auto flow = flow::FlowStore::parse_json(req.body);
+             if (!flow.has_value())
+             {
+               res.status(400).json("{\"ok\":false,\"error\":\"bad flow json\"}").send();
+               return;
+             }
+             std::string id = flow->id;
+             g_flows.save(std::move(*flow));
+             g_flows.save_default();
+             res.json("{\"ok\":true,\"id\":\"" + id + "\"}").send();
+           });
+
+  // Dynamic flows run here when no static route matched.
+  // Same Request/Response as hand-written handlers — GUI blocks "compile" to this.
+  app.setFallback([](const Request &req, Response &res, auto)
+                  {
+                    std::unordered_map<std::string, std::string> params;
+                    auto flow = g_flows.find_match(req.method, req.path, params);
+                    if (!flow.has_value())
+                    {
+                      res.status(404).send("Not Found! Try /builder to create this route visually.");
+                      return;
+                    }
+                    flow::FlowExecutor::execute(*flow, req, res, params);
+                  });
 
   // Start listening on port 1234
   app.listen(1234, [](auto port)
              {
-               std::cout << "🚀 Nomos server online at http://localhost:" << port
-                         << std::endl;
+               std::cout << "Nomos server online at http://localhost:" << port << std::endl;
+               std::cout << "Visual builder at http://localhost:" << port << "/builder" << std::endl;
              });
 
   return 0;

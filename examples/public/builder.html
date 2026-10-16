@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nomos · Flow Builder</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+          mono: ['"JetBrains Mono"', 'monospace'],
+        },
+        colors: {
+          surface: {
+            950: '#06090e',
+            900: '#0b111a',
+            850: '#101725',
+            800: '#162032',
+            750: '#1c2940',
+            700: '#233452',
+          }
+        }
+      }
+    }
+  }
+</script>
+<style>
+  /* Custom scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.2); border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.4); }
+
+  /* Background mesh */
+  .bg-grid {
+    background-size: 28px 28px;
+    background-image: 
+      radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.05) 1px, transparent 0);
+  }
+
+  /* Node wire styling */
+  .wire {
+    width: 2px;
+    height: 20px;
+    margin: 0 auto;
+    background: linear-gradient(180deg, rgba(99, 102, 241, 0.6) 0%, rgba(99, 102, 241, 0.2) 100%);
+    position: relative;
+  }
+  .wire::after {
+    content: '';
+    position: absolute;
+    bottom: -2px;
+    left: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgb(99, 102, 241);
+    box-shadow: 0 0 8px rgba(99, 102, 241, 0.8);
+  }
+
+  /* Card drop target state */
+  .block.drop-before {
+    border-top: 2px solid #38bdf8 !important;
+    transform: translateY(2px);
+  }
+
+  /* Dynamic Inspector input styling */
+  #insp label {
+    display: block;
+    font-size: 0.725rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #94a3b8;
+    margin-top: 0.75rem;
+    margin-bottom: 0.25rem;
+  }
+  #insp input, #insp textarea, #insp select {
+    width: 100%;
+    background: #0b111a;
+    border: 1px solid #1e293b;
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    color: #f1f5f9;
+    font-size: 0.825rem;
+    font-family: 'JetBrains Mono', monospace;
+    outline: none;
+    transition: all 0.15s ease;
+  }
+  #insp input:focus, #insp textarea:focus {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+  }
+  #insp textarea {
+    min-height: 80px;
+    resize: vertical;
+  }
+  #insp .row2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  /* Status indicator states */
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .dot.idle { background-color: #64748b; }
+  .dot.busy { background-color: #f59e0b; box-shadow: 0 0 10px #f59e0b; animation: pulse 1.2s infinite; }
+  .dot.ok { background-color: #10b981; box-shadow: 0 0 8px #10b981; }
+  .dot.err { background-color: #f43f5e; box-shadow: 0 0 8px #f43f5e; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.85); }
+  }
+
+  /* Log items */
+  #log div {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0.375rem;
+    font-size: 0.75rem;
+    font-family: 'JetBrains Mono', monospace;
+    border-left: 2px solid transparent;
+  }
+  #log div time {
+    color: #64748b;
+    font-size: 0.7rem;
+    flex-shrink: 0;
+  }
+  #log div.ok { background: rgba(16, 185, 129, 0.08); border-left-color: #10b981; color: #a7f3d0; }
+  #log div.err { background: rgba(244, 63, 94, 0.08); border-left-color: #f43f5e; color: #fecdd3; }
+</style>
+</head>
+<body class="bg-surface-950 text-slate-100 min-h-screen flex flex-col font-sans selection:bg-indigo-500/30 selection:text-indigo-200">
+
+<!-- Atmospheric Glow -->
+<div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
+  <div class="absolute -top-32 left-1/3 w-[600px] h-[350px] bg-indigo-600/10 blur-[130px] rounded-full"></div>
+  <div class="absolute top-1/2 -right-40 w-[450px] h-[400px] bg-cyan-600/10 blur-[120px] rounded-full"></div>
+</div>
+
+<!-- TOPBAR -->
+<header class="relative z-10 border-b border-surface-800/80 bg-surface-900/90 backdrop-blur-md px-4 py-3 flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
+  <!-- Brand -->
+  <div class="flex items-center gap-3">
+    <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 via-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/20 text-white font-bold text-base">
+      ◈
+    </div>
+    <div class="flex flex-col">
+      <div class="flex items-center gap-2">
+        <span class="font-bold text-sm tracking-tight text-white">Nomos</span>
+        <span class="text-xs px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-medium">Flow Builder</span>
+      </div>
+      <span class="text-[11px] text-slate-400 hidden sm:inline">no-code backend · compiled to native performance</span>
+    </div>
+  </div>
+
+  <!-- Route Bar Action Toolbar -->
+  <div class="flex flex-wrap items-center gap-2 bg-surface-950/70 p-1.5 rounded-xl border border-surface-800/90 shadow-inner">
+    <div class="flex items-center gap-1.5 px-2 py-1 bg-surface-900 rounded-lg border border-surface-800">
+      <span class="text-[11px] text-slate-400 uppercase font-mono">id:</span>
+      <input id="flowId" value="hello" spellcheck="false" title="flow id" placeholder="id"
+        class="bg-transparent border-0 text-xs font-mono text-indigo-300 focus:outline-none w-20">
+    </div>
+
+    <div class="relative">
+      <select id="flowMethod" title="HTTP method"
+        class="bg-surface-900 text-xs font-mono font-bold text-slate-200 border border-surface-800 rounded-lg px-2.5 py-1.5 appearance-none pr-7 focus:outline-none focus:border-indigo-500 transition-colors cursor-pointer">
+        <option>GET</option>
+        <option>POST</option>
+        <option>PUT</option>
+        <option>PATCH</option>
+        <option>DELETE</option>
+        <option>ALL</option>
+      </select>
+      <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-slate-400 text-[10px]">▼</div>
+    </div>
+
+    <div class="flex-1 min-w-[180px]">
+      <input id="flowPath" value="/hello/:name" spellcheck="false" title="route path — :param supported" placeholder="/path/:param"
+        class="w-full bg-surface-900 border border-surface-800 text-slate-100 placeholder-slate-500 rounded-lg px-3 py-1.5 text-xs font-mono focus:outline-none focus:border-indigo-500 transition-all">
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <button id="btnTest" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-slate-200 border border-surface-700/60 text-xs font-medium transition active:scale-95 shadow-sm" title="GET the route with :params replaced by 'demo'">
+        <span class="text-emerald-400">▶</span> Test
+      </button>
+      <button id="btnSave" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs shadow-md shadow-indigo-600/30 transition active:scale-95" title="POST /api/flows — deploys instantly">
+        <span>⬆</span> Deploy
+      </button>
+    </div>
+  </div>
+
+  <!-- Status indicator -->
+  <div class="flex items-center justify-between sm:justify-end gap-3 text-xs">
+    <div class="flex items-center gap-2 bg-surface-900/60 border border-surface-800/80 rounded-full px-3 py-1">
+      <span id="statusDot" class="dot idle"></span>
+      <span id="status" class="text-slate-300 text-[11px] truncate max-w-[260px]">Drag blocks onto the canvas → Deploy → Test</span>
+    </div>
+    <a class="text-slate-400 hover:text-slate-200 transition text-[11px] font-mono px-2 py-1 rounded bg-surface-850 hover:bg-surface-800 border border-surface-800" href="/">/api root</a>
+  </div>
+</header>
+
+<!-- MAIN WORKSPACE -->
+<main class="relative z-10 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 max-w-[1700px] w-full mx-auto">
+
+  <!-- LEFT PANEL: Palette & Saved Flows -->
+  <aside class="lg:col-span-3 flex flex-col gap-4">
+    <!-- Palette Card -->
+    <div class="bg-surface-900/70 border border-surface-800/80 rounded-2xl p-4 backdrop-blur shadow-sm">
+      <div class="flex items-center justify-between pb-3 mb-3 border-b border-surface-800">
+        <h2 class="font-semibold text-xs tracking-wider uppercase text-slate-300">Blocks Palette</h2>
+        <span class="text-[11px] text-slate-500 font-mono">click or drag</span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <!-- Log Block -->
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-surface-750/60 hover:border-slate-500 hover:bg-surface-800 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="log" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-slate-800 text-slate-300 border border-slate-700/80 flex items-center justify-center text-xs">✎</span>
+            <span class="font-bold text-xs text-slate-200 group-hover:text-white">log</span>
+          </div>
+          <span class="text-[11px] text-slate-400">console message</span>
+        </button>
+
+        <!-- Respond Block -->
+        <button class="pal-item green group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-emerald-900/30 hover:border-emerald-500/50 hover:bg-emerald-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="respond" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-emerald-950 text-emerald-400 border border-emerald-800/60 flex items-center justify-center text-xs">↩</span>
+            <span class="font-bold text-xs text-emerald-300 group-hover:text-emerald-200">respond</span>
+          </div>
+          <span class="text-[11px] text-emerald-400/70">text · ends flow</span>
+        </button>
+
+        <!-- JSON Block -->
+        <button class="pal-item orange group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-amber-900/30 hover:border-amber-500/50 hover:bg-amber-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="json" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-amber-950 text-amber-400 border border-amber-800/60 flex items-center justify-center text-xs font-mono font-bold">{ }</span>
+            <span class="font-bold text-xs text-amber-300 group-hover:text-amber-200">json</span>
+          </div>
+          <span class="text-[11px] text-amber-400/70">API reply · ends</span>
+        </button>
+
+        <!-- File Block -->
+        <button class="pal-item blue group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-cyan-900/30 hover:border-cyan-500/50 hover:bg-cyan-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="file" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-cyan-950 text-cyan-400 border border-cyan-800/60 flex items-center justify-center text-xs">▤</span>
+            <span class="font-bold text-xs text-cyan-300 group-hover:text-cyan-200">file</span>
+          </div>
+          <span class="text-[11px] text-cyan-400/70">static file · ends</span>
+        </button>
+
+        <!-- Hash Block (Tier 2) -->
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-violet-900/40 hover:border-violet-500/50 hover:bg-violet-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="hash" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-violet-950 text-violet-300 border border-violet-800/60 flex items-center justify-center text-xs font-mono font-bold">#</span>
+            <span class="font-bold text-xs text-violet-300 group-hover:text-violet-200">hash</span>
+          </div>
+          <span class="text-[11px] text-violet-400/70">SHA-256 · chain</span>
+        </button>
+
+        <!-- Auth Block (Tier 2) -->
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-rose-900/40 hover:border-rose-500/50 hover:bg-rose-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="auth" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-rose-950 text-rose-300 border border-rose-800/60 flex items-center justify-center text-xs">🔒</span>
+            <span class="font-bold text-xs text-rose-300 group-hover:text-rose-200">auth</span>
+          </div>
+          <span class="text-[11px] text-rose-400/70">token guard · 401</span>
+        </button>
+
+        <!-- Counter Block (Tier 2) -->
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-emerald-900/40 hover:border-emerald-500/50 hover:bg-emerald-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="counter" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-800/60 flex items-center justify-center text-xs font-bold">+1</span>
+            <span class="font-bold text-xs text-emerald-300 group-hover:text-emerald-200">counter</span>
+          </div>
+          <span class="text-[11px] text-emerald-400/70">visits · persists</span>
+        </button>
+
+        <!-- KV Blocks (Tier 2) -->
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-slate-700/60 hover:border-slate-400 hover:bg-surface-800 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="kvSet" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-slate-800 text-slate-200 border border-slate-700 flex items-center justify-center text-xs font-mono font-bold">⇥</span>
+            <span class="font-bold text-xs text-slate-200 group-hover:text-white">kv-set</span>
+          </div>
+          <span class="text-[11px] text-slate-400">save value · chain</span>
+        </button>
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-slate-700/60 hover:border-slate-400 hover:bg-surface-800 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="kvGet" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-slate-800 text-slate-200 border border-slate-700 flex items-center justify-center text-xs font-mono font-bold">⇤</span>
+            <span class="font-bold text-xs text-slate-200 group-hover:text-white">kv-get</span>
+          </div>
+          <span class="text-[11px] text-slate-400">read value · chain</span>
+        </button>
+
+        <!-- Redirect (terminal) -->
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-cyan-900/40 hover:border-cyan-500/50 hover:bg-cyan-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="redirect" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-cyan-950 text-cyan-300 border border-cyan-800/60 flex items-center justify-center text-xs font-bold">⤳</span>
+            <span class="font-bold text-xs text-cyan-300 group-hover:text-cyan-200">redirect</span>
+          </div>
+          <span class="text-[11px] text-cyan-400/70">302 · ends flow</span>
+        </button>
+
+        <!-- Echo (terminal) -->
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-amber-900/40 hover:border-amber-500/50 hover:bg-amber-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="echo" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-amber-950 text-amber-300 border border-amber-800/60 flex items-center justify-center text-xs font-mono font-bold">≋</span>
+            <span class="font-bold text-xs text-amber-300 group-hover:text-amber-200">echo</span>
+          </div>
+          <span class="text-[11px] text-amber-400/70">dump request · ends</span>
+        </button>
+
+        <!-- Guards (chain, 400 on fail) -->
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-rose-900/40 hover:border-rose-500/50 hover:bg-rose-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="requireQuery" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-rose-950 text-rose-300 border border-rose-800/60 flex items-center justify-center text-xs font-mono font-bold">?!</span>
+            <span class="font-bold text-xs text-rose-300 group-hover:text-rose-200">req-query</span>
+          </div>
+          <span class="text-[11px] text-rose-400/70">guard · 400 if missing</span>
+        </button>
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-rose-900/40 hover:border-rose-500/50 hover:bg-rose-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="requireHeader" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-rose-950 text-rose-300 border border-rose-800/60 flex items-center justify-center text-xs font-mono font-bold">H!</span>
+            <span class="font-bold text-xs text-rose-300 group-hover:text-rose-200">req-header</span>
+          </div>
+          <span class="text-[11px] text-rose-400/70">guard · 400 if missing</span>
+        </button>
+
+        <!-- Delay / Time / Random (chain) -->
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-slate-700/60 hover:border-slate-400 hover:bg-surface-800 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="delay" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-slate-800 text-slate-200 border border-slate-700 flex items-center justify-center text-xs">⏱</span>
+            <span class="font-bold text-xs text-slate-200 group-hover:text-white">delay</span>
+          </div>
+          <span class="text-[11px] text-slate-400">sleep ms · chain</span>
+        </button>
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-slate-700/60 hover:border-slate-400 hover:bg-surface-800 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="time" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-slate-800 text-slate-200 border border-slate-700 flex items-center justify-center text-xs">◷</span>
+            <span class="font-bold text-xs text-slate-200 group-hover:text-white">time</span>
+          </div>
+          <span class="text-[11px] text-slate-400">now · chain</span>
+        </button>
+        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-slate-700/60 hover:border-slate-400 hover:bg-surface-800 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="random" draggable="true">
+          <div class="flex items-center gap-2 w-full mb-1">
+            <span class="w-6 h-6 rounded-md bg-slate-800 text-slate-200 border border-slate-700 flex items-center justify-center text-xs font-bold">⚄</span>
+            <span class="font-bold text-xs text-slate-200 group-hover:text-white">random</span>
+          </div>
+          <span class="text-[11px] text-slate-400">int · chain</span>
+        </button>
+      </div>
+
+      <!-- Variables Hint Pill -->
+      <div class="mt-3.5 p-2.5 rounded-xl bg-surface-950/60 border border-surface-800/70 text-[11px] leading-relaxed text-slate-400">
+        <span class="font-semibold text-slate-300 block mb-1">Available Interpolations:</span>
+        <div class="flex flex-wrap gap-1 font-mono text-[10px]">
+          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{params.name}}</code>
+          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{query.q}}</code>
+          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{method}}</code>
+          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{path}}</code>
+          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-violet-300 border border-surface-700">{{hash}}</code>
+          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-violet-300 border border-surface-700">{{vars.key}}</code>
+          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-emerald-300 border border-surface-700">{{counter.visits}}</code>
+        </div>
+      </div>
+    </div>
+
+    <!-- Saved Flows Catalog -->
+    <div class="bg-surface-900/70 border border-surface-800/80 rounded-2xl p-4 backdrop-blur flex-1 flex flex-col min-h-[220px]">
+      <div class="flex items-center justify-between pb-3 mb-2 border-b border-surface-800">
+        <h2 class="font-semibold text-xs tracking-wider uppercase text-slate-300">Saved Flows</h2>
+        <button id="btnRefresh" class="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-surface-800 transition" title="reload list">⟳</button>
+      </div>
+      <div id="flowList" class="flex-1 overflow-y-auto space-y-1.5 pr-1 max-h-[300px]">
+        <i class="text-xs text-slate-500 font-mono block p-2">loading…</i>
+      </div>
+    </div>
+  </aside>
+
+  <!-- CENTER: Canvas Pipeline -->
+  <section class="lg:col-span-5 bg-surface-900/50 border border-surface-800/80 rounded-2xl p-5 backdrop-blur flex flex-col relative overflow-hidden bg-grid">
+    <div class="flex items-center justify-between pb-3 mb-4 border-b border-surface-800/80">
+      <div class="flex items-center gap-2">
+        <h2 class="font-semibold text-xs tracking-wider uppercase text-slate-300">Flow Canvas</h2>
+        <span id="blockCount" class="text-xs font-mono text-indigo-400"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnClear" class="px-2.5 py-1 text-[11px] rounded-lg font-mono text-rose-400 hover:text-rose-300 bg-rose-950/20 hover:bg-rose-950/40 border border-rose-900/30 transition" title="remove all blocks">clear canvas</button>
+      </div>
+    </div>
+
+    <!-- Root Trigger Card -->
+    <div class="relative bg-surface-850 border border-indigo-500/30 shadow-lg shadow-indigo-950/20 rounded-xl p-3.5 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <span class="relative flex h-3 w-3">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-3 w-3 bg-indigo-500"></span>
+        </span>
+        <div class="flex flex-col">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-300">HTTP Trigger (Entry)</span>
+          <span id="triggerSub" class="text-xs font-mono text-indigo-300 mt-0.5">GET /hello/:name</span>
+        </div>
+      </div>
+      <span class="text-[10px] font-mono uppercase bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 px-2 py-0.5 rounded">Incoming</span>
+    </div>
+
+    <div class="wire"></div>
+
+    <!-- Blocks List Container -->
+    <div id="blocks" class="flex-1 flex flex-col space-y-0" aria-label="flow blocks"></div>
+
+    <!-- Empty State -->
+    <div id="emptyHint" class="my-auto py-12 px-4 text-center border-2 border-dashed border-surface-800 rounded-2xl bg-surface-900/30">
+      <div class="w-12 h-12 mx-auto rounded-full bg-surface-800 flex items-center justify-center text-slate-400 text-xl mb-3">⬡</div>
+      <div class="text-sm font-semibold text-slate-200">Flow is empty</div>
+      <div class="text-xs text-slate-400 max-w-xs mx-auto mt-1 mb-4">Drag blocks from the palette or click below to seed your first responder.</div>
+      <button id="btnSeed" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-800 hover:bg-surface-750 text-indigo-300 border border-indigo-500/30 text-xs font-medium transition active:scale-95 shadow-sm">
+        + Add respond block
+      </button>
+    </div>
+
+    <div class="mt-4 pt-3 border-t border-surface-800/80 text-[11px] text-slate-400 text-center">
+      Terminal blocks (<b class="text-emerald-400 font-mono">respond</b> / <b class="text-amber-400 font-mono">json</b> / <b class="text-cyan-400 font-mono">file</b>) send the response and stop the flow execution.
+    </div>
+  </section>
+
+  <!-- RIGHT: Inspector, Preview & Activity -->
+  <aside class="lg:col-span-4 flex flex-col gap-4">
+    <!-- Inspector Card -->
+    <div class="bg-surface-900/70 border border-surface-800/80 rounded-2xl p-4 backdrop-blur shadow-sm">
+      <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-surface-800">
+        <h2 class="font-semibold text-xs tracking-wider uppercase text-slate-300">Inspector</h2>
+        <span class="text-[10px] text-slate-500 uppercase tracking-widest font-mono">Config</span>
+      </div>
+      <div id="insp" class="min-h-[140px] flex flex-col justify-center">
+        <i class="text-xs text-slate-500 font-mono text-center">Select a block to edit its properties.</i>
+      </div>
+    </div>
+
+    <!-- Previews / Tests Pane -->
+    <div class="bg-surface-900/70 border border-surface-800/80 rounded-2xl p-4 backdrop-blur flex flex-col flex-1 shadow-sm">
+      <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-surface-800 gap-2">
+        <div class="tabs flex items-center gap-1 bg-surface-950 p-1 rounded-lg border border-surface-800">
+          <button class="tab active px-2.5 py-1 text-xs font-mono font-medium rounded-md transition text-white bg-surface-800" data-tab="cpp">C++</button>
+          <button class="tab px-2.5 py-1 text-xs font-mono font-medium rounded-md transition text-slate-400 hover:text-white" data-tab="json">JSON</button>
+          <button class="tab px-2.5 py-1 text-xs font-mono font-medium rounded-md transition text-slate-400 hover:text-white" data-tab="test">Test</button>
+        </div>
+        <button id="btnCopy" class="px-2.5 py-1 text-xs font-mono text-slate-400 hover:text-white bg-surface-800/60 hover:bg-surface-800 border border-surface-700/50 rounded-md transition" title="copy active tab">copy</button>
+      </div>
+
+      <pre id="cppPrev" class="code flex-1 bg-surface-950 border border-surface-800 rounded-xl p-3 text-xs font-mono text-indigo-300 overflow-x-auto max-h-[220px] whitespace-pre"></pre>
+      <pre id="jsonPrev" class="code hidden flex-1 bg-surface-950 border border-surface-800 rounded-xl p-3 text-xs font-mono text-amber-300 overflow-x-auto max-h-[220px] whitespace-pre"></pre>
+      <div id="testPane" class="hidden flex-1 bg-surface-950 border border-surface-800 rounded-xl p-3 overflow-y-auto max-h-[220px]">
+        <div id="testResult" class="test-result text-xs font-mono text-slate-400 whitespace-pre-wrap">Hit “▶ Test” to call your new route.</div>
+      </div>
+    </div>
+
+    <!-- Live Activity Log -->
+    <div class="bg-surface-900/70 border border-surface-800/80 rounded-2xl p-4 backdrop-blur shadow-sm">
+      <div class="flex items-center justify-between pb-2 mb-2 border-b border-surface-800">
+        <h2 class="font-semibold text-xs tracking-wider uppercase text-slate-300">Activity Log</h2>
+        <span class="text-[10px] font-mono text-slate-500">Live feed</span>
+      </div>
+      <div id="log" class="max-h-[140px] overflow-y-auto space-y-1 pr-1 flex flex-col-reverse"></div>
+    </div>
+  </aside>
+</main>
+
+<!-- TOAST -->
+<div id="toast" class="fixed bottom-5 right-5 z-50 pointer-events-none transform translate-y-10 opacity-0 transition-all duration-200 bg-surface-800/95 text-white border border-surface-700 text-xs font-mono px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2"></div>
+
+<script>
+// Nomos Flow Builder — Vanilla JS core engine
+let blocks = [];
+let selected = null;
+let uidSeq = 1;
+let activeTab = 'cpp';
+
+const $ = (id) => document.getElementById(id);
+const blocksEl = () => $('blocks');
+const isEditing = () => { 
+  const a = document.activeElement; 
+  return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT'); 
+};
+
+function defaults(type) {
+  if (type === 'log') return { message: '[{{method}}] {{path}}' };
+  if (type === 'respond') return { status: '200', body: 'Hello {{params.name}}!' };
+  if (type === 'json') return { json: '{"hello":"{{params.name}}"}' };
+  if (type === 'file') return { path: 'public/index.html' };
+  if (type === 'hash') return { text: '{{query.pass}}', as: 'hash' };
+  if (type === 'auth') return { token: 'secret123', header: 'X-Auth-Token' };
+  if (type === 'counter') return { name: 'visits', step: '1' };
+  if (type === 'kvSet') return { key: 'greeting', value: 'Hello {{params.name}}!' };
+  if (type === 'kvGet') return { key: 'greeting', as: 'greeting', default: 'hi' };
+  if (type === 'redirect') return { url: '/hello/demo', status: '302' };
+  if (type === 'echo') return {};
+  if (type === 'requireQuery') return { key: 'name', expected: '' };
+  if (type === 'requireHeader') return { key: 'X-Api-Key', expected: '' };
+  if (type === 'delay') return { ms: '500' };
+  if (type === 'time') return { as: 'now' };
+  if (type === 'random') return { min: '1', max: '100', as: 'rand' };
+  return {};
+}
+function isTerminal(t) { return t === 'respond' || t === 'json' || t === 'file' || t === 'redirect' || t === 'echo'; }
+
+function summary(b) {
+  if (b.type === 'log') return String(b.props.message || '').slice(0, 120);
+  if (b.type === 'respond') return `${b.props.status || 200} · ${String(b.props.body || '').slice(0, 90)}`;
+  if (b.type === 'json') return String(b.props.json || '').slice(0, 120);
+  if (b.type === 'file') return String(b.props.path || '');
+  if (b.type === 'hash') return `sha256(${(b.props.text || '').slice(0, 40)}) → {{${b.props.as || 'hash'}}}`;
+  if (b.type === 'auth') return `require ${b.props.header || 'X-Auth-Token'} == ${(b.props.token || '').slice(0, 24)}`;
+  if (b.type === 'counter') return `${b.props.name || 'visits'} += ${b.props.step || '1'}`;
+  if (b.type === 'kvSet') return `${b.props.key || '?'} = ${String(b.props.value || '').slice(0, 50)}`;
+  if (b.type === 'kvGet') return `${b.props.key || '?'} → {{${b.props.as || b.props.key || 'v'}}}`;
+  if (b.type === 'redirect') return `→ ${b.props.url || '/'} (${b.props.status || 302})`;
+  if (b.type === 'echo') return 'dump method/path/params/query';
+  if (b.type === 'requireQuery') return `?${b.props.key || '?'}${b.props.expected ? ' == ' + b.props.expected : ' required'}`;
+  if (b.type === 'requireHeader') return `${b.props.key || '?'}${b.props.expected ? ' == ' + b.props.expected : ' required'}`;
+  if (b.type === 'delay') return `sleep ${b.props.ms || '0'}ms`;
+  if (b.type === 'time') return `now → {{${b.props.as || 'now'}}}`;
+  if (b.type === 'random') return `${b.props.min || 1}..${b.props.max || 100} → {{${b.props.as || 'rand'}}}`;
+  return '';
+}
+
+function warn(b) {
+  if (b.type === 'respond' && !/^\d{3}$/.test(String(b.props.status || ''))) return 'status should be a 3-digit code (e.g. 200)';
+  if (b.type === 'json') { 
+    try { 
+      JSON.parse(interpolatePreview(String(b.props.json || ''))); 
+    } catch { 
+      return 'JSON is not valid — check quotes/braces'; 
+    } 
+  }
+  if (b.type === 'file' && String(b.props.path || '').includes('..')) return '“..” is blocked (path traversal protection)';
+  if (b.type === 'auth' && !String(b.props.token || '')) return 'token is empty — every request gets 401';
+  if (b.type === 'counter' && !/^-?\d+$/.test(String(b.props.step || '1').trim())) return 'step should be an integer (e.g. 1)';
+  if ((b.type === 'kvSet' || b.type === 'kvGet') && !String(b.props.key || '').trim()) return 'key is empty';
+  if (b.type === 'redirect' && !String(b.props.url || '').trim()) return 'url is empty';
+  if ((b.type === 'requireQuery' || b.type === 'requireHeader') && !String(b.props.key || '').trim()) return 'key is empty';
+  if (b.type === 'delay' && !/^\d+$/.test(String(b.props.ms || '').trim())) return 'ms should be 0..10000';
+  if (b.type === 'random' && (!/^-?\d+$/.test(String(b.props.min || '').trim()) || !/^-?\d+$/.test(String(b.props.max || '').trim()))) return 'min/max should be integers';
+  return '';
+}
+
+function interpolatePreview(s) { return s.replace(/{{[^}]+}}/g, 'x'); }
+
+function addBlock(type, props, index) {
+  const b = { uid: uidSeq++, type, props: props || defaults(type) };
+  if (typeof index === 'number') blocks.splice(index, 0, b); else blocks.push(b);
+  selected = b.uid;
+  saveDraft(); render();
+}
+
+function move(uid, dir) {
+  const i = blocks.findIndex((x) => x.uid === uid);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= blocks.length) return;
+  const [m] = blocks.splice(i, 1); blocks.splice(j, 0, m); saveDraft(); render();
+}
+
+function dup(uid) {
+  const i = blocks.findIndex((x) => x.uid === uid);
+  if (i < 0) return;
+  blocks.splice(i + 1, 0, { uid: uidSeq++, type: blocks[i].type, props: { ...blocks[i].props } });
+  saveDraft(); render();
+}
+
+function getThemeByBlockType(type, isSelected) {
+  const base = "transition-all duration-150 rounded-xl p-3 border relative cursor-pointer select-none ";
+  if (isSelected) {
+    return base + "bg-surface-850 ring-2 ring-indigo-500 border-indigo-400 shadow-lg shadow-indigo-950/40";
+  }
+    switch (type) {
+    case 'respond':
+      return base + "bg-surface-850/90 border-emerald-900/40 hover:border-emerald-500/40";
+    case 'json':
+      return base + "bg-surface-850/90 border-amber-900/40 hover:border-amber-500/40";
+    case 'file':
+      return base + "bg-surface-850/90 border-cyan-900/40 hover:border-cyan-500/40";
+    case 'hash':
+      return base + "bg-surface-850/90 border-violet-900/50 hover:border-violet-500/50";
+    case 'auth':
+      return base + "bg-surface-850/90 border-rose-900/50 hover:border-rose-500/50";
+    case 'counter':
+      return base + "bg-surface-850/90 border-emerald-900/50 hover:border-emerald-500/50";
+    case 'kvSet':
+    case 'kvGet':
+      return base + "bg-surface-850/90 border-slate-700 hover:border-slate-400";
+    case 'redirect':
+      return base + "bg-surface-850/90 border-cyan-900/50 hover:border-cyan-500/50";
+    case 'echo':
+      return base + "bg-surface-850/90 border-amber-900/50 hover:border-amber-500/50";
+    case 'requireQuery':
+    case 'requireHeader':
+      return base + "bg-surface-850/90 border-rose-900/50 hover:border-rose-500/50";
+    case 'delay':
+    case 'time':
+    case 'random':
+      return base + "bg-surface-850/90 border-slate-700 hover:border-slate-400";
+    case 'log':
+    default:
+      return base + "bg-surface-850/90 border-surface-750 hover:border-slate-600";
+  }
+}
+
+function render() {
+  const host = blocksEl();
+  host.innerHTML = '';
+  $('emptyHint').style.display = blocks.length ? 'none' : 'block';
+  $('blockCount').textContent = blocks.length ? `· ${blocks.length} block${blocks.length > 1 ? 's' : ''}` : '';
+  $('triggerSub').textContent = `${$('flowMethod').value} ${$('flowPath').value.trim() || '/'}`;
+
+  blocks.forEach((b, idx) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'block-wrap flex flex-col';
+
+    const card = document.createElement('div');
+    card.className = `block ${getThemeByBlockType(b.type, b.uid === selected)}`;
+    card.dataset.type = b.type; 
+    card.dataset.uid = b.uid;
+    const w = warn(b);
+
+    const typeBadges = {
+      log: '<span class="text-slate-400 font-mono text-[10px] bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">log</span>',
+      respond: '<span class="text-emerald-400 font-mono text-[10px] bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-800/60">respond</span>',
+      json: '<span class="text-amber-400 font-mono text-[10px] bg-amber-950 px-1.5 py-0.5 rounded border border-amber-800/60">json</span>',
+      file: '<span class="text-cyan-400 font-mono text-[10px] bg-cyan-950 px-1.5 py-0.5 rounded border border-cyan-800/60">file</span>',
+      hash: '<span class="text-violet-300 font-mono text-[10px] bg-violet-950 px-1.5 py-0.5 rounded border border-violet-800/60">hash</span>',
+      auth: '<span class="text-rose-300 font-mono text-[10px] bg-rose-950 px-1.5 py-0.5 rounded border border-rose-800/60">auth</span>',
+      counter: '<span class="text-emerald-300 font-mono text-[10px] bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-800/60">counter</span>',
+      kvSet: '<span class="text-slate-300 font-mono text-[10px] bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">kv-set</span>',
+      kvGet: '<span class="text-slate-300 font-mono text-[10px] bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">kv-get</span>',
+      redirect: '<span class="text-cyan-300 font-mono text-[10px] bg-cyan-950 px-1.5 py-0.5 rounded border border-cyan-800/60">redirect</span>',
+      echo: '<span class="text-amber-300 font-mono text-[10px] bg-amber-950 px-1.5 py-0.5 rounded border border-amber-800/60">echo</span>',
+      requireQuery: '<span class="text-rose-300 font-mono text-[10px] bg-rose-950 px-1.5 py-0.5 rounded border border-rose-800/60">req-query</span>',
+      requireHeader: '<span class="text-rose-300 font-mono text-[10px] bg-rose-950 px-1.5 py-0.5 rounded border border-rose-800/60">req-header</span>',
+      delay: '<span class="text-slate-300 font-mono text-[10px] bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">delay</span>',
+      time: '<span class="text-slate-300 font-mono text-[10px] bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">time</span>',
+      random: '<span class="text-slate-300 font-mono text-[10px] bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">random</span>',
+    };
+
+    card.innerHTML = `
+      <div class="head flex items-center gap-2 mb-1.5">
+        <span class="grip cursor-grab text-slate-500 hover:text-slate-300 transition text-xs" title="drag to reorder">⠿</span>
+        <span class="type font-bold text-xs uppercase tracking-wide text-slate-200">${b.type}</span>
+        ${typeBadges[b.type] || ''}
+        ${isTerminal(b.type) 
+          ? '<span class="badge term text-[10px] font-mono text-rose-300 bg-rose-950/60 border border-rose-800/40 px-1.5 py-0.5 rounded">ends flow</span>' 
+          : '<span class="badge text-[10px] font-mono text-indigo-300 bg-indigo-950/60 border border-indigo-800/40 px-1.5 py-0.5 rounded">chain</span>'}
+        <span class="spacer flex-1"></span>
+        <div class="flex items-center gap-1">
+          <button class="icon-btn w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-surface-750 transition text-xs" data-act="up" title="move up">↑</button>
+          <button class="icon-btn w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-surface-750 transition text-xs" data-act="down" title="move down">↓</button>
+          <button class="icon-btn w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-surface-750 transition text-xs" data-act="dup" title="duplicate">⧉</button>
+          <button class="icon-btn danger w-6 h-6 rounded flex items-center justify-center text-rose-400 hover:text-rose-200 hover:bg-rose-950/60 transition text-xs" data-act="del" title="delete">✕</button>
+        </div>
+      </div>
+      <div class="summary text-xs font-mono text-slate-300 bg-surface-950/70 p-2 rounded-lg border border-surface-800/80 break-all"></div>
+      ${w ? `<div class="warn text-[11px] font-mono text-amber-300 mt-2 bg-amber-950/30 border border-amber-800/50 rounded-md px-2 py-1 flex items-center gap-1.5">⚠ ${w}</div>` : ''}
+    `;
+
+    card.querySelector('.summary').textContent = `${idx + 1}. ${summary(b)}`;
+    card.draggable = true;
+
+    card.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'del') { 
+        blocks = blocks.filter((x) => x.uid !== b.uid); 
+        if (selected === b.uid) selected = null; 
+        saveDraft(); render(); return; 
+      }
+      if (act === 'up') { move(b.uid, -1); return; }
+      if (act === 'down') { move(b.uid, 1); return; }
+      if (act === 'dup') { dup(b.uid); return; }
+      selected = b.uid; render();
+    });
+
+    card.addEventListener('dragstart', (e) => { 
+      e.dataTransfer.setData('text/nomos-uid', String(b.uid)); 
+      e.dataTransfer.effectAllowed = 'move'; 
+    });
+    card.addEventListener('dragover', (e) => { 
+      e.preventDefault(); 
+      card.classList.add('drop-before'); 
+    });
+    card.addEventListener('dragleave', () => card.classList.remove('drop-before'));
+    card.addEventListener('drop', (e) => {
+      e.preventDefault(); 
+      e.stopPropagation(); 
+      card.classList.remove('drop-before');
+      const t = e.dataTransfer.getData('text/nomos-type');
+      if (t) { addBlock(t, null, idx); return; }
+      const uid = Number(e.dataTransfer.getData('text/nomos-uid'));
+      if (!uid || uid === b.uid) return;
+      const from = blocks.findIndex((x) => x.uid === uid);
+      const [mv] = blocks.splice(from, 1);
+      blocks.splice(idx, 0, mv); saveDraft(); render();
+    });
+
+    wrap.appendChild(card);
+    const wire = document.createElement('div'); 
+    wire.className = 'wire'; 
+    wrap.appendChild(wire);
+    host.appendChild(wrap);
+  });
+
+  renderInspector(); 
+  renderPreviews();
+}
+
+function renderInspector() {
+  const box = $('insp');
+  const b = blocks.find((x) => x.uid === selected);
+  if (!b) { 
+    box.innerHTML = '<i class="text-xs text-slate-500 font-mono text-center">Select a block to edit its fields. Click a palette block to append it.</i>'; 
+    return; 
+  }
+  const esc = escapeHtml;
+  let html = `<div class="text-xs font-semibold text-slate-300 flex items-center justify-between pb-2 border-b border-surface-800">
+    <span>Block: <span class="font-mono text-indigo-400 font-bold uppercase">${b.type}</span></span>
+    ${isTerminal(b.type) ? '<span class="text-[10px] font-mono text-rose-300 bg-rose-950/60 px-1.5 py-0.5 rounded border border-rose-800/40">Terminal</span>' : ''}
+  </div>`;
+
+  if (b.type === 'log') {
+    html += `<label>Message</label><textarea id="f_message" placeholder="[{{method}}] {{path}}">${esc(b.props.message || '')}</textarea>`;
+  }
+  if (b.type === 'respond') {
+    html += `
+      <div class="row2">
+        <div>
+          <label>HTTP Status</label>
+          <input id="f_status" inputmode="numeric" value="${esc(b.props.status || '200')}">
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <div class="text-[11px] text-slate-400 py-2 font-mono">Terminal · sends text</div>
+        </div>
+      </div>
+      <label>Response Body (supports {{params.x}} & {{query.y}})</label>
+      <textarea id="f_body">${esc(b.props.body || '')}</textarea>
+    `;
+  }
+  if (b.type === 'json') {
+    html += `<label>JSON Payload</label><textarea id="f_json" spellcheck="false">${esc(b.props.json || '')}</textarea>`;
+  }
+  if (b.type === 'file') {
+    html += `<label>Static File Path (inside public/)</label><input id="f_path" spellcheck="false" value="${esc(b.props.path || '')}">`;
+  }
+  if (b.type === 'hash') {
+    html += `<label>SHA-256 input ({{..}} allowed)</label><textarea id="f_text" spellcheck="false" placeholder="{{query.pass}}">${esc(b.props.text || '')}</textarea><label>Store hex as</label><input id="f_as" spellcheck="false" value="${esc(b.props.as || 'hash')}"><div class="text-[11px] text-slate-400 py-1 font-mono">use via {{${esc(b.props.as || 'hash')}}} later</div>`;
+  }
+  if (b.type === 'auth') {
+    html += `<label>Expected token</label><input id="f_token" spellcheck="false" value="${esc(b.props.token || '')}"><label>Header name</label><input id="f_header" spellcheck="false" value="${esc(b.props.header || 'X-Auth-Token')}"><div class="text-[11px] text-slate-400 py-1 font-mono">wrong/missing → 401, else continue</div>`;
+  }
+  if (b.type === 'counter') {
+    html += `<label>Counter name</label><input id="f_name" spellcheck="false" value="${esc(b.props.name || 'visits')}"><label>Step</label><input id="f_step" inputmode="numeric" value="${esc(b.props.step || '1')}"><div class="text-[11px] text-slate-400 py-1 font-mono">read via {{counter.${esc(b.props.name || 'visits')}}}</div>`;
+  }
+  if (b.type === 'kvSet') {
+    html += `<label>Key</label><input id="f_key" spellcheck="false" value="${esc(b.props.key || '')}"><label>Value ({{..}} allowed)</label><textarea id="f_value" spellcheck="false">${esc(b.props.value || '')}</textarea>`;
+  }
+  if (b.type === 'kvGet') {
+    html += `<label>Key</label><input id="f_key" spellcheck="false" value="${esc(b.props.key || '')}"><label>Store as</label><input id="f_as" spellcheck="false" value="${esc(b.props.as || '')}"><label>Default if missing</label><input id="f_default" spellcheck="false" value="${esc(b.props.default || '')}">`;
+  }
+  if (b.type === 'redirect') {
+    html += `<label>URL</label><input id="f_url" spellcheck="false" value="${esc(b.props.url || '/')}"><label>Status (301/302)</label><input id="f_status2" inputmode="numeric" value="${esc(b.props.status || '302')}">`;
+  }
+  if (b.type === 'echo') {
+    html += `<div class="text-[11px] text-slate-400 py-2 font-mono">No config — replies with method/path/params/query as JSON.</div>`;
+  }
+  if (b.type === 'requireQuery') {
+    html += `<label>Query key</label><input id="f_key" spellcheck="false" value="${esc(b.props.key || '')}"><label>Expected value (empty = just required)</label><input id="f_expected" spellcheck="false" value="${esc(b.props.expected || '')}">`;
+  }
+  if (b.type === 'requireHeader') {
+    html += `<label>Header name</label><input id="f_key" spellcheck="false" value="${esc(b.props.key || '')}"><label>Expected value (empty = just required)</label><input id="f_expected" spellcheck="false" value="${esc(b.props.expected || '')}">`;
+  }
+  if (b.type === 'delay') {
+    html += `<label>Sleep milliseconds (0..10000)</label><input id="f_ms" inputmode="numeric" value="${esc(b.props.ms || '500')}">`;
+  }
+  if (b.type === 'time') {
+    html += `<label>Store epoch seconds as</label><input id="f_as" spellcheck="false" value="${esc(b.props.as || 'now')}"><div class="text-[11px] text-slate-400 py-1 font-mono">also {{${esc(b.props.as || 'now')}}.iso}} UTC</div>`;
+  }
+  if (b.type === 'random') {
+    html += `<div class="row2"><div><label>Min</label><input id="f_min" inputmode="numeric" value="${esc(b.props.min || '1')}"></div><div><label>Max</label><input id="f_max" inputmode="numeric" value="${esc(b.props.max || '100')}"></div></div><label>Store as</label><input id="f_as" spellcheck="false" value="${esc(b.props.as || 'rand')}">`;
+  }
+
+  box.innerHTML = html;
+
+  const bind = (id, key) => { 
+    const el = $(id); 
+    if (el) el.oninput = () => { 
+      b.props[key] = el.value; 
+      saveDraft(); 
+      renderPreviews(); 
+      refreshSummaries(); 
+    }; 
+  };
+  bind('f_message', 'message'); 
+  bind('f_status', 'status'); 
+  bind('f_body', 'body'); 
+  bind('f_json', 'json'); 
+  bind('f_path', 'path');
+  bind('f_text', 'text');
+  bind('f_as', 'as');
+  bind('f_token', 'token');
+  bind('f_header', 'header');
+  bind('f_name', 'name');
+  bind('f_step', 'step');
+  bind('f_key', 'key');
+  bind('f_value', 'value');
+  bind('f_default', 'default');
+  bind('f_url', 'url');
+  bind('f_status2', 'status');
+  bind('f_expected', 'expected');
+  bind('f_ms', 'ms');
+  bind('f_min', 'min');
+  bind('f_max', 'max');
+}
+
+function refreshSummaries() {
+  document.querySelectorAll('.block').forEach((card) => {
+    const i = blocks.findIndex((x) => x.uid === Number(card.dataset.uid));
+    const b = blocks[i];
+    if (b) card.querySelector('.summary').textContent = `${i + 1}. ${summary(b)}`;
+  });
+}
+
+function escapeHtml(s) { 
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); 
+}
+
+function flowJson() {
+  return {
+    id: $('flowId').value.trim() || 'flow1',
+    trigger: { method: $('flowMethod').value, path: $('flowPath').value.trim() || '/' },
+    blocks: blocks.map((b) => Object.assign({ type: b.type }, b.props)),
+  };
+}
+
+function flowCpp(f) {
+  const m = String(f.trigger.method).toLowerCase();
+  const lines = [`app.${m}("${f.trigger.path}", [](const auto &req, auto &res) {`];
+  f.blocks.forEach((b) => {
+    if (b.type === 'log') lines.push(`  std::cout << "${cppStr(b.message || '')}" << std::endl;`);
+    if (b.type === 'respond') lines.push(`  res.status(${b.status || 200}).body("${cppStr(b.body || '')}").send(); // ends flow`);
+    if (b.type === 'json') lines.push(`  res.json(R"(${b.json || '{}'})").send(); // ends flow`);
+    if (b.type === 'file') lines.push(`  res.file("${cppStr(b.path || '')}").send(); // ends flow`);
+    if (b.type === 'hash') lines.push(`  auto ${b.as || 'hash'} = sha256("${cppStr(b.text || '')}"); // chain`);
+    if (b.type === 'auth') lines.push(`  if (req.header_or("${cppStr(b.header || 'X-Auth-Token')}") != "${cppStr(b.token || '')}") return res.status(401).json(...).send();`);
+    if (b.type === 'counter') lines.push(`  auto n = kv.incr("${cppStr(b.name || 'visits')}", ${b.step || '1'}); // persists`);
+    if (b.type === 'kvSet') lines.push(`  kv.set("${cppStr(b.key || '')}", "${cppStr(b.value || '')}");`);
+    if (b.type === 'kvGet') lines.push(`  auto ${b.as || b.key || 'v'} = kv.get("${cppStr(b.key || '')}");`);
+    if (b.type === 'redirect') lines.push(`  res.redirect("${cppStr(b.url || '/')}", ${b.status || 302}); // ends flow`);
+    if (b.type === 'echo') lines.push(`  res.json(echoJson(req)).send(); // ends flow`);
+    if (b.type === 'requireQuery') lines.push(`  if (!req.query_param("${cppStr(b.key || '')}").size()) return res.status(400).json(...).send();`);
+    if (b.type === 'requireHeader') lines.push(`  if (!req.header_or("${cppStr(b.key || '')}").size()) return res.status(400).json(...).send();`);
+    if (b.type === 'delay') lines.push(`  sleep(${b.ms || '0'}ms); // chain`);
+    if (b.type === 'time') lines.push(`  auto ${b.as || 'now'} = nowEpoch(); // chain`);
+    if (b.type === 'random') lines.push(`  auto ${b.as || 'rand'} = rand(${b.min || 1}, ${b.max || 100}); // chain`);
+  });
+  lines.push('});');
+  return lines.join('\n');
+}
+
+function cppStr(s) { return String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').slice(0, 200); }
+
+function renderPreviews() {
+  const f = flowJson();
+  $('jsonPrev').textContent = JSON.stringify(f, null, 2);
+  $('cppPrev').textContent = flowCpp({ trigger: f.trigger, blocks: f.blocks });
+  $('triggerSub').textContent = `${f.trigger.method} ${f.trigger.path}`;
+}
+
+function log(msg, cls) {
+  const el = document.createElement('div');
+  if (cls) el.className = cls;
+  const t = document.createElement('time'); 
+  t.textContent = new Date().toLocaleTimeString();
+  el.prepend(t); 
+  el.append(document.createTextNode(msg));
+  $('log').prepend(el);
+  while ($('log').children.length > 40) $('log').lastChild.remove();
+}
+
+function setStatus(t, mode) {
+  $('status').textContent = t;
+  $('statusDot').className = 'dot ' + (mode || 'idle');
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $('toast'); 
+  el.textContent = msg; 
+  el.classList.remove('opacity-0', 'translate-y-10');
+  el.classList.add('opacity-100', 'translate-y-0');
+  clearTimeout(toastTimer); 
+  toastTimer = setTimeout(() => {
+    el.classList.remove('opacity-100', 'translate-y-0');
+    el.classList.add('opacity-0', 'translate-y-10');
+  }, 2200);
+}
+
+async function saveFlow() {
+  const f = flowJson();
+  if (!f.trigger.path.startsWith('/')) { 
+    log('path must start with /', 'err'); 
+    toast('Path must start with /'); 
+    return; 
+  }
+  if (!blocks.length) { 
+    toast('Add at least one block'); 
+    return; 
+  }
+  setStatus('Deploying…', 'busy');
+  try {
+    const r = await fetch('/api/flows', { 
+      method: 'POST', 
+      headers: { 'Content-Type': 'application/json' }, 
+      body: JSON.stringify(f) 
+    });
+    const t = await r.text();
+    if (!r.ok) { 
+      log('deploy failed: ' + t, 'err'); 
+      setStatus('Deploy failed', 'err'); 
+      return; 
+    }
+    log(`deployed ${f.trigger.method} ${f.trigger.path}`, 'ok');
+    setStatus(`Live: ${f.trigger.method} ${f.trigger.path}`, 'ok');
+    toast('Deployed ✓'); 
+    loadFlows();
+  } catch (e) { 
+    log('deploy error: ' + e, 'err'); 
+    setStatus('Deploy error', 'err'); 
+  }
+}
+
+async function testFlow() {
+  const raw = $('flowPath').value.trim() || '/';
+  const p = raw.replace(/:[A-Za-z0-9_]+/g, 'demo').split('?')[0] || '/';
+  const pane = $('testResult');
+  switchTab('test');
+  setStatus('GET ' + p + ' …', 'busy'); 
+  pane.className = 'test-result text-xs font-mono text-slate-400 whitespace-pre-wrap'; 
+  pane.textContent = 'GET ' + p + ' …';
+  try {
+    const r = await fetch(p);
+    const t = await r.text();
+    pane.className = 'test-result text-xs font-mono whitespace-pre-wrap ' + (r.ok ? 'text-emerald-300' : 'text-rose-300');
+    pane.textContent = `${r.status} ${p}\n\n${t.slice(0, 1200)}`;
+    log(`${r.status} ${p} → ${t.slice(0, 120)}`, r.ok ? 'ok' : 'err');
+    setStatus(`${r.status} from ${p}`, r.ok ? 'ok' : 'err');
+  } catch (e) { 
+    pane.className = 'test-result text-xs font-mono whitespace-pre-wrap text-rose-400'; 
+    pane.textContent = 'request failed: ' + e; 
+  }
+}
+
+async function loadFlows() {
+  try {
+    const r = await fetch('/api/flows');
+    if (!r.ok) { 
+      $('flowList').innerHTML = '<i class="text-xs text-slate-500 font-mono block p-2">no flows yet</i>'; 
+      return; 
+    }
+    const arr = await r.json();
+    if (!Array.isArray(arr) || !arr.length) { 
+      $('flowList').innerHTML = '<i class="text-xs text-slate-500 font-mono block p-2">no flows yet</i>'; 
+      return; 
+    }
+    $('flowList').innerHTML = '';
+    arr.forEach((f) => {
+      const b = document.createElement('button');
+      const label = `${f.trigger?.method || f.method || '?'} ${f.trigger?.path || f.path || '?'} (${f.id})`;
+      b.textContent = label;
+      b.className = 'w-full text-left font-mono text-xs px-2.5 py-1.5 rounded-lg border border-surface-800 bg-surface-850 hover:bg-surface-800 text-slate-300 hover:text-white transition truncate';
+      if (($('flowId').value || '') === f.id) {
+        b.classList.add('border-indigo-500/50', 'bg-indigo-950/30', 'text-indigo-300');
+      }
+      b.onclick = () => {
+        $('flowId').value = f.id || 'flow1';
+        $('flowMethod').value = (f.trigger?.method || f.method || 'GET').toUpperCase();
+        $('flowPath').value = f.trigger?.path || f.path || '/';
+        blocks = (f.blocks || []).map((x) => ({ uid: uidSeq++, type: x.type || 'log', props: stripType(x) }));
+        selected = null; 
+        saveDraft(); 
+        render();
+        setStatus('Loaded ' + label, 'ok');
+      };
+      $('flowList').appendChild(b);
+    });
+  } catch { 
+    $('flowList').innerHTML = '<i class="text-xs text-slate-500 font-mono block p-2">offline</i>'; 
+  }
+}
+
+function stripType(o) { 
+  const c = { ...o }; 
+  delete c.type; 
+  Object.keys(c).forEach((k) => c[k] = String(c[k])); 
+  return c; 
+}
+
+function switchTab(name) {
+  activeTab = name;
+  document.querySelectorAll('.tab').forEach((t) => {
+    const isActive = t.dataset.tab === name;
+    t.classList.toggle('active', isActive);
+    if (isActive) {
+      t.className = 'tab active px-2.5 py-1 text-xs font-mono font-medium rounded-md transition text-white bg-surface-800';
+    } else {
+      t.className = 'tab px-2.5 py-1 text-xs font-mono font-medium rounded-md transition text-slate-400 hover:text-white';
+    }
+  });
+  $('cppPrev').classList.toggle('hidden', name !== 'cpp');
+  $('jsonPrev').classList.toggle('hidden', name !== 'json');
+  $('testPane').classList.toggle('hidden', name !== 'test');
+}
+
+function saveDraft() {
+  try { 
+    localStorage.setItem('nomos-draft', JSON.stringify({ 
+      id: $('flowId').value, 
+      method: $('flowMethod').value, 
+      path: $('flowPath').value, 
+      blocks: blocks.map((b) => ({ type: b.type, props: b.props })) 
+    })); 
+  } catch {}
+}
+
+function loadDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem('nomos-draft') || 'null');
+    if (!d) return false;
+    if (d.id) $('flowId').value = d.id;
+    if (d.method) $('flowMethod').value = d.method;
+    if (d.path) $('flowPath').value = d.path;
+    if (Array.isArray(d.blocks) && d.blocks.length) {
+      blocks = d.blocks.map((x) => ({ uid: uidSeq++, type: x.type, props: x.props || {} }));
+    }
+    return blocks.length > 0;
+  } catch { return false; }
+}
+
+// Event Bindings
+document.querySelectorAll('.pal-item').forEach((el) => {
+  el.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/nomos-type', el.dataset.type));
+  el.addEventListener('click', () => { 
+    addBlock(el.dataset.type); 
+    toast(el.dataset.type + ' added'); 
+  });
+});
+
+blocksEl().addEventListener('dragover', (e) => e.preventDefault());
+blocksEl().addEventListener('drop', (e) => {
+  e.preventDefault();
+  const t = e.dataTransfer.getData('text/nomos-type');
+  if (t) addBlock(t);
+});
+
+document.querySelectorAll('.tab').forEach((t) => t.onclick = () => switchTab(t.dataset.tab));
+
+$('btnCopy').onclick = async () => {
+  const txt = activeTab === 'cpp' 
+    ? $('cppPrev').textContent 
+    : activeTab === 'json' 
+      ? $('jsonPrev').textContent 
+      : $('testResult').textContent;
+  try { 
+    await navigator.clipboard.writeText(txt); 
+    toast('Copied ✓'); 
+  } catch { 
+    toast('Copy blocked by browser'); 
+  }
+};
+
+['flowId', 'flowMethod', 'flowPath'].forEach((id) => {
+  $(id).addEventListener('input', () => { 
+    saveDraft(); 
+    renderPreviews(); 
+  });
+});
+
+$('btnSave').onclick = saveFlow;
+$('btnTest').onclick = testFlow;
+$('btnRefresh').onclick = loadFlows;
+$('btnSeed').onclick = () => addBlock('respond');
+$('btnClear').onclick = () => { 
+  if (!blocks.length || confirm('Remove all blocks?')) { 
+    blocks = []; 
+    selected = null; 
+    saveDraft(); 
+    render(); 
+  } 
+};
+
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !isEditing() && selected) {
+    blocks = blocks.filter((x) => x.uid !== selected); 
+    selected = null; 
+    saveDraft(); 
+    render();
+  }
+});
+
+if (!loadDraft()) {
+  blocks = [
+    { uid: uidSeq++, type: 'log', props: { message: '[{{method}}] {{path}}' } },
+    { uid: uidSeq++, type: 'respond', props: { status: '200', body: 'Hello {{params.name}}! Built without typing C++.' } },
+  ];
+}
+
+render();
+loadFlows();
+</script>
+</body>
+</html>

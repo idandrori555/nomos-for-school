@@ -107,7 +107,15 @@ void App::listen(port_t port, NomosListenCallback callback)
 
                             // Send 404 if no path profiles matched
                             if (!route_found)
-                              res.status(consts::HTTP_STATUS_NOT_FOUND).send("Not Found!");
+                            {
+                              if (m_fallback)
+                              {
+                                std::vector<NomosRouteHandler> fb{m_fallback};
+                                run_chain(*req, res, fb);
+                              }
+                              else
+                                res.status(consts::HTTP_STATUS_NOT_FOUND).send("Not Found!");
+                            }
 
                             internal::SocketEngine::close_connection(client_fd);
                           });
@@ -117,6 +125,11 @@ void App::listen(port_t port, NomosListenCallback callback)
 void App::add_route(std::string_view method, std::string_view path, NomosRouteHandler handler)
 {
   m_routes[std::string(method)][std::string(path)].push_back(std::move(handler));
+}
+
+void App::setFallback(NomosRouteHandler handler)
+{
+  m_fallback = std::move(handler);
 }
 
 bool App::match_route(std::string_view pattern, std::string_view path,

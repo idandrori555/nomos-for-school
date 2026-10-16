@@ -13,6 +13,7 @@ add_library(nomos
     src/http.cpp
     src/socket.cpp
     src/thread_pool.cpp
+    src/flow.cpp
 )
 
 target_include_directories(nomos PUBLIC 

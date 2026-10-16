@@ -24,6 +24,10 @@ public:
   // Path-scoped middleware: runs only when req.path starts with prefix (express-style).
   void use(std::string_view prefix, NomosMiddleware middleware);
 
+  // Fallback handler for paths with no static route (used by the visual
+  // flow builder). Set once before listen(); read-only afterwards.
+  void setFallback(NomosRouteHandler handler);
+
   // Route registration accepts both express-style (req, res, next) and
   // simple (req, res) handlers. Simple handlers auto-continue to the next
   // handler registered on the same route.
@@ -88,6 +92,7 @@ private:
 
   std::vector<MiddlewareEntry> m_middleware;
   std::unordered_map<METHOD, std::unordered_map<PATH, std::vector<NomosRouteHandler>>> m_routes;
+  NomosRouteHandler m_fallback; // optional dynamic-flow fallback, set before listen()
   internal::ThreadPool m_thread_pool{consts::MAX_THREADS};
 
   void add_route(std::string_view method, std::string_view path, NomosRouteHandler handler);
