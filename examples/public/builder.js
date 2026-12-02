@@ -296,7 +296,7 @@ function switchTab(name) {
   $('testPane').classList.toggle('hidden', name !== 'test');
 }
 function saveDraft() {
-  try { localStorage.setItem('nomos-draft', JSON.stringify({ id: $('flowId').value, method: $('flowMethod').value, path: $('flowPath').value, blocks: blocks.map((b) => ({ type: b.type, props: b.props })) })); } catch {}
+  try { localStorage.setItem('nomos-draft', JSON.stringify({ id: $('flowId').value, method: $('flowMethod').value, path: $('flowPath').value, blocks: blocks.map((b) => ({ type: b.type, props: b.props })) })); } catch { }
 }
 function loadDraft() {
   try {

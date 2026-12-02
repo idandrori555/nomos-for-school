@@ -53,17 +53,17 @@
     background: linear-gradient(180deg, rgba(99, 102, 241, 0.6) 0%, rgba(99, 102, 241, 0.2) 100%);
     position: relative;
   }
-  .wire::after {
-    content: '';
-    position: absolute;
-    bottom: -2px;
-    left: -3px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: rgb(99, 102, 241);
-    box-shadow: 0 0 8px rgba(99, 102, 241, 0.8);
-  }
+  /* .wire::after { */
+  /*   content: ''; */
+  /*   position: absolute; */
+  /*   bottom: -2px; */
+  /*   left: -3px; */
+  /*   width: 8px; */
+  /*   height: 8px; */
+  /*   border-radius: 50%; */
+  /*   background: rgb(99, 102, 241); */
+  /*   box-shadow: 0 0 8px rgba(99, 102, 241, 0.8); */
+  /* } */
 
   /* Card drop target state */
   .block.drop-before {
@@ -158,9 +158,9 @@
     <div class="flex flex-col">
       <div class="flex items-center gap-2">
         <span class="font-bold text-sm tracking-tight text-white">Nomos</span>
-        <span class="text-xs px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-medium">Flow Builder</span>
+        <!-- <span class="text-xs px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-medium">Flow Builder</span> -->
       </div>
-      <span class="text-[11px] text-slate-400 hidden sm:inline">no-code backend · compiled to native performance</span>
+      <!-- <span class="text-[11px] text-slate-400 hidden sm:inline">no-code backend · compiled to native performance</span> -->
     </div>
   </div>
 
@@ -195,7 +195,7 @@
         <span class="text-emerald-400">▶</span> Test
       </button>
       <button id="btnSave" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs shadow-md shadow-indigo-600/30 transition active:scale-95" title="POST /api/flows — deploys instantly">
-        <span>⬆</span> Deploy
+        <!-- <span>⬆</span> --> Deploy
       </button>
     </div>
   </div>
@@ -206,7 +206,7 @@
       <span id="statusDot" class="dot idle"></span>
       <span id="status" class="text-slate-300 text-[11px] truncate max-w-[260px]">Drag blocks onto the canvas → Deploy → Test</span>
     </div>
-    <a class="text-slate-400 hover:text-slate-200 transition text-[11px] font-mono px-2 py-1 rounded bg-surface-850 hover:bg-surface-800 border border-surface-800" href="/">/api root</a>
+    <!-- <a class="text-slate-400 hover:text-slate-200 transition text-[11px] font-mono px-2 py-1 rounded bg-surface-850 hover:bg-surface-800 border border-surface-800" href="/">/api root</a> -->
   </div>
 </header>
 
@@ -360,19 +360,19 @@
         </button>
       </div>
 
-      <!-- Variables Hint Pill -->
-      <div class="mt-3.5 p-2.5 rounded-xl bg-surface-950/60 border border-surface-800/70 text-[11px] leading-relaxed text-slate-400">
-        <span class="font-semibold text-slate-300 block mb-1">Available Interpolations:</span>
-        <div class="flex flex-wrap gap-1 font-mono text-[10px]">
-          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{params.name}}</code>
-          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{query.q}}</code>
-          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{method}}</code>
-          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{path}}</code>
-          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-violet-300 border border-surface-700">{{hash}}</code>
-          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-violet-300 border border-surface-700">{{vars.key}}</code>
-          <code class="px-1.5 py-0.5 rounded bg-surface-800 text-emerald-300 border border-surface-700">{{counter.visits}}</code>
-        </div>
-      </div>
+      <!-- <!-- Variables Hint Pill --> 
+      <!-- <div class="mt-3.5 p-2.5 rounded-xl bg-surface-950/60 border border-surface-800/70 text-[11px] leading-relaxed text-slate-400"> -->
+      <!--   <span class="font-semibold text-slate-300 block mb-1">Available Interpolations:</span> -->
+      <!--   <div class="flex flex-wrap gap-1 font-mono text-[10px]"> -->
+      <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{params.name}}</code> -->
+      <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{query.q}}</code> -->
+      <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{method}}</code> -->
+      <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{path}}</code> -->
+      <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-violet-300 border border-surface-700">{{hash}}</code> -->
+      <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-violet-300 border border-surface-700">{{vars.key}}</code> -->
+      <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-emerald-300 border border-surface-700">{{counter.visits}}</code> -->
+      <!--   </div> -->
+      <!-- </div> -->
     </div>
 
     <!-- Saved Flows Catalog -->
@@ -395,7 +395,7 @@
         <span id="blockCount" class="text-xs font-mono text-indigo-400"></span>
       </div>
       <div class="flex items-center gap-2">
-        <button id="btnClear" class="px-2.5 py-1 text-[11px] rounded-lg font-mono text-rose-400 hover:text-rose-300 bg-rose-950/20 hover:bg-rose-950/40 border border-rose-900/30 transition" title="remove all blocks">clear canvas</button>
+        <button id="btnClear" class="px-2.5 py-1 text-[11px] rounded-lg font-mono text-rose-400 hover:text-rose-300 bg-rose-950/20 hover:bg-rose-950/40 border border-rose-900/30 transition" title="remove all blocks">clear</button> 
       </div>
     </div>
 
@@ -403,7 +403,7 @@
     <div class="relative bg-surface-850 border border-indigo-500/30 shadow-lg shadow-indigo-950/20 rounded-xl p-3.5 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <span class="relative flex h-3 w-3">
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+          <span class="absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
           <span class="relative inline-flex rounded-full h-3 w-3 bg-indigo-500"></span>
         </span>
         <div class="flex flex-col">

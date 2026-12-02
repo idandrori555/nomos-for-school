@@ -1,1 +1,1 @@
-[{"id":"hello","trigger":{"method":"DELETE","path":"/abc"},"blocks":[{"type":"respond","body":"Hello {{params.name}}!","status":"200"}]}]
+[{"id":"hello","trigger":{"method":"GET","path":"/:name/:id"},"blocks":[{"type":"respond","body":"Hello {{params.name}} with ID {{params.id}}","status":"200"}]},{"id":"asd","trigger":{"method":"ALL","path":"/ping"},"blocks":[{"type":"respond","body":"pong","status":"200"}]}]

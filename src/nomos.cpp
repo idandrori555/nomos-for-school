@@ -1,5 +1,4 @@
 #include "nomos.hpp"
-#include "http.hpp"
 #include "socket.hpp"
 #include "types.hpp"
 
