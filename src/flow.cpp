@@ -767,10 +767,7 @@ std::string FlowExecutor::sha256_hex(std::string_view input) noexcept
   out.reserve(64);
   for (unsigned v : h)
     for (int i = 7; i >= 0; --i)
-    {
-      out.push_back(HEX[(v >> (i * 4 + 4)) & 0xF]);
       out.push_back(HEX[(v >> (i * 4)) & 0xF]);
-    }
   return out;
 }
 
