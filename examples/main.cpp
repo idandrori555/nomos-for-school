@@ -1,5 +1,4 @@
 #include "flow.hpp"
-#include "http.hpp"
 #include "nomos.hpp"
 #include "types.hpp"
 #include <fstream>
@@ -56,16 +55,8 @@ int main()
   app.get("/", [](const auto &, Response &res)
           {
             res.status(200)
-                .header("X-Framework", "Nomos")
-                .header("X-Version", "0.1.0")
-                .body("Hello from C++23! Open <a href=\"/builder\">/builder</a> for the visual backend builder.")
+                .body("Hello from C++23! Open <a href='/builder'>/builder</a> for the visual backend builder.")
                 .send();
-          });
-
-  app.get("/users/:id", [](const Request &req, auto &res)
-          {
-            std::cout << "User ID: " << req.params.at("id") << std::endl;
-            res.status(200).body("User ID: " + req.params.at("id")).send();
           });
 
   // Serve static assets natively
