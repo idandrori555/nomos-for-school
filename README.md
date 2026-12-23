@@ -1,37 +1,37 @@
-# Nomos 🚀
+# Nomos
 
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue)](https://en.cppreference.com/w/cpp/23)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
-[![Linux Build](https://img.shields.io/badge/Linux-passing-brightgreen)](https://github.com/idandrori555/Nomos/actions)
-[![Windows Build](https://img.shields.io/badge/Windows-passing-brightgreen)](https://github.com/idandrori555/Nomos/actions)
+[![Linux CI](https://img.shields.io/badge/Linux%20CI-GitHub%20Actions-brightgreen)](https://github.com/idandrori555/Nomos/actions)
 
 **Express-like simplicity. Bare-metal C++ speed.**
 
-Nomos is an ultra-lightweight, high-performance web framework for C++23. It strips away the heavy boilerplate and complex enterprise architectures of traditional C++ servers, giving you a clean, expressive API that feels like modern JavaScript or Go, backed by the raw speed of native code.
+Nomos is an ultra-lightweight HTTP/1.1 web framework for C++23 with an included **visual Flow Builder**. It provides a clean, Express-inspired routing and middleware API backed by native C++ sockets and a `std::jthread` worker pool—plus a browser-based flow editor that lets you define and execute dynamic routes at runtime without recompiling.
 
-No complex configurations. No massive dependencies. Just fast, elegant APIs.
+No heavy frameworks. No external runtime dependencies for the core library. Just fast, straightforward C++23.
 
 ---
 
 ## Why Nomos?
 
-### ✨ Expressive Routing
-Write clean, readable route handlers without wading through endless configuration templates.
+### Expressive Routing
+Register handlers for `GET`, `POST`, `PUT`, `PATCH`, `DELETE` (`del`), `OPTIONS`, `HEAD`, and `ALL`—with static paths or `:param` dynamic segments like `/users/:id`. Handlers accept either `(req, res)` (auto-continue) or Express-style `(req, res, next)`.
 
-### 🔌 Plug-and-Play Middleware
-Chain logging, authentication, and request handling flows sequentially with zero fuss.
+### Plug-and-Play Middleware
+Chain global and prefix-scoped middleware (`app.use("/api", fn)`) in registration order.
 
-### 📁 Instant Static File Serving
-Serve HTML, CSS, and assets directly to your users with a single, elegant command.
+### Static File Serving & Fluent Responses
+Build responses fluently with `status()`, `header()`, `headers()`, `body()`, `json()`, `file()`, `redirect()`, and `send_status()`.
 
-### ⚡ No Bloat, No Dependencies
-Standard, pure C++ compilation that runs seamlessly on both Linux and Windows.
+### Visual Flow Builder
+Run the example server and open `/builder` to assemble HTTP endpoints visually from chainable blocks (logging, SHA-256 hashing, token auth, persistent counters, key/value storage, guards, delays, timestamps, randomness, JSON/file/redirect/echo responses) persisted to `data/flows.json`.
+
+### Zero Core Dependencies & Cross-Platform
+Pure C++23 using POSIX sockets on Linux and Winsock on Windows. Catch2 is fetched automatically via CMake only for building unit tests.
 
 ---
 
 ## The Developer Experience
-
-Writing backend APIs in C++ shouldn't feel like writing assembly. Nomos makes it incredibly clean:
 
 ```cpp
 #include "nomos.hpp"
@@ -42,22 +42,35 @@ int main()
 {
     nomos::App app;
 
-    // Simple logging middleware
-    app.use([](auto &req, auto &res, auto next) {
+    // Global logging middleware
+    app.use([](auto &req, auto &, auto next) {
         std::cout << "[" << req.method << "] " << req.path << std::endl;
         next();
     });
 
-    // Clean, fluent routing
-    app.get("/", [](const auto &req, nomos::http::Response &res, auto next) {
+    // Prefix-scoped middleware
+    app.use("/api", [](auto &req, auto &, auto next) {
+        std::cout << "API call with token: " << req.header_or("X-Auth-Token", "none") << std::endl;
+        next();
+    });
+
+    // Simple (req, res) handler
+    app.get("/", [](const auto &, nomos::http::Response &res) {
         res.status(200)
            .header("X-Framework", "Nomos")
            .body("Hello from C++23!")
            .send();
     });
 
-    // Serve static assets natively
-    app.get("/dashboard", [](const auto &req, nomos::http::Response &res, auto next) {
+    // Dynamic route parameters & query string access
+    app.get("/users/:id", [](const nomos::http::Request &req, nomos::http::Response &res) {
+        std::string id = req.param("id");
+        std::string role = req.query_param("role", "member");
+        res.json("{\"id\":\"" + id + "\",\"role\":\"" + role + "\"}").send();
+    });
+
+    // Serve static files
+    app.get("/dashboard", [](const auto &, nomos::http::Response &res) {
         res.file("public/index.html").send();
     });
 
@@ -76,24 +89,31 @@ int main()
 
 | Feature | Status |
 |---------|--------|
-| Routing (`GET`, `POST`, `ALL`) | ✅ |
-| Middleware pipeline | ✅ |
-| Static file serving | ✅ |
-| Thread pool (automatic concurrency) | ✅ |
-| Cross-platform (Linux + Windows) | ✅ |
-| Fluent response builder | ✅ |
-| Route parameters (`/users/:id`) | 🔜 Planned |
-| Request header / cookie / query accessors | 🔜 Planned |
-| JSON body parsing | ❌ Not yet |
+| Routing (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`/`del`, `OPTIONS`, `HEAD`, `ALL`) | ✅ |
+| Route parameters (`/users/:id`) | ✅ |
+| Global & prefix-scoped middleware (`app.use`) | ✅ |
+| `(req, res)` and `(req, res, next)` handlers | ✅ |
+| Fallback handler (`app.setFallback`) | ✅ |
+| Request accessors (case-insensitive headers, query, params, cookies, URL decode) | ✅ |
+| Fluent response builder (`status`, `header`, `headers`, `body`, `json`, `file`, `redirect`, `send_status`, `send`) | ✅ |
+| Static file serving with MIME detection | ✅ |
+| Thread pool (`std::jthread`, 10 workers in `App`) | ✅ |
+| Cross-platform socket layer (Linux + Windows Winsock) | ✅ |
+| Visual Flow Builder (`/builder`) & runtime Flow engine (`nomos::flow`) | ✅ |
+| Persistent JSON storage for flows & KV/counters (`data/flows.json`, `data/kv.json`) | ✅ |
+| Linux CI pipeline (GitHub Actions) | ✅ |
+| General request JSON body parsing | ❌ Not yet |
+| Chunked transfer encoding & HTTP keep-alive | ❌ Not yet |
 | HTTPS / TLS | ❌ Not yet |
+| Windows CI workflow | ❌ Not yet |
 
 ---
 
 ## Requirements
 
-- **Compiler:** GCC 14+, Clang 18+, or MSVC 2022+ (C++23 support required)
+- **Compiler:** GCC 14+, Clang 18+, or MSVC 2022+ (C++23 required)
 - **CMake:** 3.25+
-- **No external runtime dependencies** (Catch2 is fetched automatically for tests)
+- **Dependencies:** None at runtime for the core library (Catch2 v3.4.0 is fetched automatically for tests; note that the `/builder` HTML page loads Tailwind CSS and Google Fonts from CDNs)
 
 ---
 
@@ -114,13 +134,19 @@ cmake -B build_debug -DCMAKE_BUILD_TYPE=Debug
 cmake --build build_debug
 ```
 
-### 2. Run the Example
+### 2. Run the Example & Visual Builder
 
 ```bash
 ./build/nomos_example
 ```
 
-Open `http://localhost:1234` in your browser and you're live!
+Endpoints available in the example server:
+- `http://localhost:1234/` — Welcome page linking to the builder
+- `http://localhost:1234/html` — Static `examples/public/index.html`
+- `http://localhost:1234/builder` — Visual Flow Builder UI
+- `GET /api/flows` — List persisted flows (JSON)
+- `POST /api/flows` — Save/update a flow and persist to `data/flows.json`
+- Any unmatched request falls through to matching dynamic flows (see `data/flows.json` for sample routes like `GET /:name/:id` and `ALL /ping`).
 
 ### 3. Run the Tests
 
@@ -129,58 +155,143 @@ cmake --build build
 ./build/nomos_tests
 
 # Or via CTest
-ctest --test-dir build
+ctest --test-dir build --output-on-failure
+```
+
+---
+
+## Project Structure
+
+```text
+.
+├── CMakeLists.txt           # Builds libnomos, nomos_example, nomos_tests
+├── .github/workflows/ci.yml # Ubuntu 24.04 CI (g++-14, Release build, ctest)
+├── include/                 # Public & internal headers
+│   ├── nomos.hpp            # App (routing, middleware, fallback, listen)
+│   ├── http.hpp             # Umbrella header (parser, request, response)
+│   ├── http_parser.hpp      # HttpParser
+│   ├── request.hpp          # Request data object + accessors
+│   ├── response.hpp         # Response fluent builder
+│   ├── socket.hpp           # SocketEngine + SocketError
+│   ├── thread_pool.hpp      # std::jthread ThreadPool
+│   ├── flow.hpp             # Flow, FlowStore, FlowExecutor
+│   ├── const.hpp            # HTTP constants, status codes, limits
+│   └── types.hpp            # Platform socket_t, headers, handler typedefs
+├── src/                     # Library implementation
+│   ├── nomos.cpp
+│   ├── http.cpp
+│   ├── socket.cpp
+│   ├── thread_pool.cpp
+│   └── flow.cpp
+├── examples/
+│   ├── main.cpp             # Demo server + Flow API + builder host
+│   └── public/              # Static assets & visual builder frontend
+│       ├── index.html
+│       ├── builder.html     # Self-contained builder UI (inline JS)
+│       ├── builder.js       # Separate legacy/alternate script
+│       └── builder.css      # Styles for builder.js
+├── data/
+│   ├── flows.json           # Persisted visual flows
+│   └── kv.json              # Persisted KV & counter state
+└── tests/
+    ├── test_http.cpp        # HttpParser Catch2 tests
+    └── test_thread_pool.cpp # ThreadPool Catch2 tests
 ```
 
 ---
 
 ## API Overview
 
-### `App`
+### `nomos::App`
 
 | Method | Description |
 |--------|-------------|
-| `get(path, handler)` | Register a GET route |
-| `post(path, handler)` | Register a POST route |
+| `get(path, handler)` | Register a `GET` route |
+| `post(path, handler)` | Register a `POST` route |
+| `put(path, handler)` | Register a `PUT` route |
+| `patch(path, handler)` | Register a `PATCH` route |
+| `del(path, handler)` | Register a `DELETE` route (`delete` is a C++ keyword) |
+| `options(path, handler)` | Register an `OPTIONS` route |
+| `head(path, handler)` | Register a `HEAD` route |
 | `all(path, handler)` | Register a catch-all method route |
-| `use(middleware)` | Add a middleware function |
-| `listen(port, callback)` | Start the server |
+| `use(middleware)` | Register global middleware `(req, res, next)` |
+| `use(prefix, middleware)` | Register path-prefix middleware |
+| `setFallback(handler)` | Register a fallback handler for unmatched routes (set before `listen()`) |
+| `listen(port, callback)` | Start the blocking accept loop (invokes `callback(port)` once bound) |
 
-### `Response`
+Exact route matches always take precedence over `:param` routes. Handlers can take either `(const Request&, Response&)` or `(const Request&, Response&, NomosNextFunction)`.
 
-Fluent builder returned from handlers:
+### `nomos::http::Request`
 
-```cpp
-res.status(200)
-   .header("X-Custom", "value")
-   .body("Hello")
-   .send();
-```
+Public fields: `method`, `path`, `version`, `body`, `headers`, `query`, `params`, `cookies`.
 
-### `Request`
+| Method | Description |
+|--------|-------------|
+| `get_header(name)` | Case-insensitive header lookup (`std::optional<std::string>`) |
+| `header_or(name, fallback="")` | Case-insensitive header lookup with fallback |
+| `query_param(name, fallback="")` | URL-decoded query parameter lookup |
+| `param(name, fallback="")` | Matched `:param` route parameter lookup |
+| `cookie(name, fallback="")` | Parsed `Cookie` header lookup |
 
-Data object with fields: `method`, `path`, `version`, `body`, `headers`.
+### `nomos::http::Response`
+
+Fluent builder passed to handlers:
+
+| Method | Description |
+|--------|-------------|
+| `status(code)` | Set HTTP status code (default `200`) |
+| `header(key, value)` | Update (case-sensitive) or append a header |
+| `headers(vec)` | Append multiple headers |
+| `body(str)` | Set response body |
+| `json(str)` | Set `Content-Type: application/json` and body |
+| `file(path)` | Read file into body and set MIME type by extension |
+| `redirect(url, status=302)` | Send immediate `301`/`302` redirect |
+| `send_status(code)` | Send standard status code and short text body |
+| `send(body="")` | Serialize headers and body and write to the client socket |
+
+### `nomos::flow` (Visual Flow Engine)
+
+- `FlowStore`: thread-safe in-memory store with `save()`, `list()`, `remove()`, `find_match()`, `to_json()`, `load_default()`, `save_default()`, `load_from_file()`, `save_to_file()`, and tolerant JSON parsers `parse_json()` / `parse_many()`.
+- `FlowExecutor`:
+  - `render_template()` — replaces `{{method}}`, `{{path}}`, `{{body}}`, `{{params.*}}`, `{{query.*}}`, `{{header.*}}`, `{{vars.*}}`, `{{hash}}`, `{{counter.*}}`, and bare `{{var}}` tokens.
+  - `execute()` — runs ordered blocks:
+    - **Chain blocks:** `log`, `hash`, `auth`, `counter`, `kvSet`, `kvGet`, `delay`, `time`, `random`, `requireQuery`, `requireHeader`
+    - **Terminal blocks:** `respond`, `json`, `file`, `redirect`, `echo`
+  - `sha256_hex()` — dependency-free SHA-256 helper used by the `hash` block.
+
+---
+
+## Known Limitations
+
+- Blocking I/O with one connection per worker thread and a fixed pool size of 10 in `App` (no keep-alive, chunked transfer encoding, or read timeouts).
+- Middleware does not short-circuit route execution if it sends a response without calling `next()`.
+- `Response::file()` does not enforce path-traversal restrictions—validate untrusted paths before passing them in.
+- `Response::header()` matches header names case-sensitively (unlike `Request::get_header()`).
+- `App::listen()` runs an infinite loop with no shutdown API and returns silently if socket setup fails.
+- See [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) for a full architecture walkthrough and additional technical notes (including a flagged bug in `FlowExecutor::sha256_hex`).
 
 ---
 
 ## Contributing
 
-Contributions are welcome! See [TASKS.txt](TASKS.txt) for open items.
+Contributions are welcome!
 
-- **Code style:** C++23, no exceptions, match existing patterns
-- **PRs:** Keep changes focused; include tests where possible
+- **Code style:** C++23, no exceptions, match existing patterns (see `.clangd` for compiler warnings)
+- **PRs:** Keep changes focused and include Catch2 tests where possible
 - **Issues:** Please check existing issues before opening a new one
 
 ---
 
 ## Roadmap
 
-- [ ] Route parameters (`/users/:id`)
-- [ ] Request header / cookie / query string accessors
-- [ ] JSON body parsing
-- [ ] Chunked transfer encoding & keep-alive
-- [ ] HTTPS support
-- [ ] CI pipeline (GitHub Actions)
+- [ ] General JSON request body parsing
+- [ ] Chunked transfer encoding & HTTP keep-alive
+- [ ] HTTPS / TLS support
+- [ ] Middleware short-circuiting & response-sent guard
+- [ ] Path-traversal protection in `Response::file()`
+- [ ] Graceful shutdown & error reporting from `App::listen()`
+- [ ] Windows CI workflow
+- [ ] Expanded unit tests (headers/query/cookies, routing, responses, flows, SHA-256)
 
 ---
 
