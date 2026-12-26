@@ -12,6 +12,7 @@ private:
   types::socket_t m_client_fd;
   void *m_ssl{nullptr}; // Opaque SSL* when serving HTTPS
   types::status_t m_status;
+  mutable bool m_sent{false};
   std::string m_body;
   types::Headers m_headers;
 
@@ -32,5 +33,6 @@ public:
   void redirect(std::string_view url, types::status_t status = 302) noexcept;
   void send_status(types::status_t status) noexcept;
   void send(std::string_view response = "") const noexcept;
+  bool is_sent() const noexcept { return m_sent; }
 };
 } // namespace nomos::http

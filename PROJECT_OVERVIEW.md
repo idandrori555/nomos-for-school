@@ -211,7 +211,7 @@ Key properties of the model:
 Compile-time constants:
 
 - CRLF (`"\r\n"`), HTTP method names (`GET/POST/PUT/PATCH/DELETE/OPTIONS/HEAD/ALL`).
-- Status codes: 200, 201, 204, 301, 302, 400, 404, 500.
+- Status codes: 200, 201, 204, 301, 302, 400, 401, 403, 404, 405, 429, 500.
 - `MAX_CHUNK_SIZE = 4096`, `MAX_THREADS = 10`, `INVALID_PORT = 0`.
 - `INVALID_SOCKET`: `-1` on Linux, `~0u` on Windows (per Winsock semantics).
 - `NomosEmptyLambda` (a no-op constant lambda).
@@ -233,7 +233,8 @@ A plain data object with public fields:
 ### 6.4 `include/response.hpp`
 
 `Response` holds `m_client_fd`, `m_ssl` (opaque `SSL*`, defaults to `nullptr`), `m_status`
-(default 200), `m_body`, `m_headers`. Constructor is
+(default 200), `m_sent` (guards against double-sending and lets middleware short-circuit),
+`m_body`, `m_headers`. Constructor is
 `Response(types::socket_t client_fd, void *ssl = nullptr) noexcept`.
 
 Public fluent API:
@@ -243,8 +244,9 @@ Public fluent API:
   `body(std::string)`, `json(std::string_view)` (sets `Content-Type: application/json`),
   `file(std::string_view)` (MIME + full file read).
 - `redirect(url, status=302)` (send immediately, normalizes to 301/302),
-  `send_status(status)` (sends status text body), `send(std::string_view="" )`
-  (builds and writes the full response).
+  `send_status(status)` (sends status text body), `send(std::string_view="")`
+  (builds and writes the full response once; subsequent calls are no-ops),
+  `is_sent()` (returns `true` after `send()`).
 - Static helpers: `get_status_line`, `get_headers_str`, `get_content_type`.
 
 ### 6.5 `include/http_parser.hpp` and `include/http.hpp`
@@ -397,11 +399,9 @@ Public surface:
 - Each matched middleware gets a `next` that advances to `idx + 1`.
 - **Ordering:** global middleware (`prefix == ""`) is not reordered; it runs in
   registration order interleaved with prefix-scoped entries.
-- **Behavioral note:** the server runs routing *after* middleware regardless of whether
-  a middleware short-circuited (sent a response and skipped `next`). There is no
-  "response already sent" flag, so a middleware that both responds and fails to call
-  `next` will still allow the route handler to run and potentially write a second
-  response to the same socket. In practice the example's middleware is commented out.
+- **Short-circuiting:** after middleware finishes, `App::listen_impl` checks
+  `res.is_sent()`; if a middleware already sent a response (e.g. `401`), routing is
+  skipped and the connection is closed cleanly.
 
 ---
 
@@ -455,11 +455,10 @@ are silently skipped. Malformed/obsolete folding is not supported.
 Default headers added in order: `Server: Nomos`, `Content-Type: text/html`,
 `Connection: close`.
 
-### 9.2 Status line (lines 303–334)
+### 9.2 Status line (`Response::get_status_line`)
 
-Explicit mappings for 200/201/204/301/302/400/404/500; **any other code becomes
-`HTTP/1.1 500 Internal Server Error`** in the status line (but `m_status` itself is
-unchanged).
+Explicit mappings for `200`, `201`, `204`, `301`, `302`, `400`, `401`, `403`, `404`,
+`405`, `429`, and `500`, with a fallback of `std::format("HTTP/1.1 {} Error", status)`.
 
 ### 9.3 MIME type (`get_content_type`, lines 336–368)
 
@@ -478,9 +477,9 @@ or appends. `json()` sets the JSON content type and body.
   null-terminated).
 - Opens binary; on failure sets `404` and body `"Not Found!"` and logs to `stderr`.
 - Otherwise reads the **entire file** into `m_body`.
-- **No path traversal protection in C++.** The builder UI *warns* about `..`, but the
-  server itself will serve whatever path it is given (relative to CWD). This is a
-  security-relevant limitation for any untrusted flow input.
+- **Path-traversal protection:** rejects any path containing a `".."` segment with
+  `403 Forbidden`. Flow `file` blocks additionally reject absolute paths with
+  `403 {"ok":false,"error":"forbidden"}`.
 
 ### 9.6 `redirect` / `send_status` (lines 436–470)
 
@@ -886,40 +885,27 @@ Does not test routing, sockets, response building, flows, KV, or TLS.
 
 ## 21. Notable quirks, risks, and known limitations
 
-1. **No path-traversal defense in `Response::file`.** The builder warns about `..`, but
-   the C++ server will serve any path passed to `file()` relative to CWD.
-   (`src/http.cpp:428-446`)
-2. **Missing HTTP status lines in `Response::get_status_line`.** Only
-   `200/201/204/301/302/400/404/500` are mapped; any other code (including `401` sent by
-   the `auth` flow block in `src/flow.cpp:894`) currently serializes as
-   `HTTP/1.1 500 Internal Server Error`. (`src/http.cpp:303-334`)
-3. **Middleware cannot truly short-circuit routing.** Even if middleware sends a
-   response and skips `next`, the route handler still runs; a second `send()` writes
-   again to the socket. (`src/nomos.cpp`)
-4. **Fixed 10-worker pool + blocking I/O + no read timeout** -> easy resource
+1. **Fixed 10-worker pool + blocking I/O + no read timeout** -> easy resource
    exhaustion by slow clients. (`include/nomos.hpp:96`, `src/socket.cpp`)
-5. **`App::listen` / `App::listen_https` have no shutdown/stop mechanism** and run an
-   infinite loop; a failed `init_tls` or `engine.listen` returns silently to the caller.
-   (`src/nomos.cpp`)
-6. **Parameterized route precedence is non-deterministic** across different patterns
+2. **`App::listen` / `App::listen_https` have no shutdown/stop mechanism** and run an
+   infinite loop (setup errors are logged to `stderr` before returning). (`src/nomos.cpp`)
+3. **Parameterized route precedence is non-deterministic** across different patterns
    because `m_routes` inner map is `unordered_map`. (`src/nomos.cpp`)
-7. **`Response::header` update is case-sensitive**, while request header lookup is
+4. **`Response::header` update is case-sensitive**, while request header lookup is
    case-insensitive; setting `content-type` won't replace the default `Content-Type`.
    (`src/http.cpp`)
-8. **`Content-Length` scanning only recognizes two casings** in `read_request`
+5. **`Content-Length` scanning only recognizes two casings** in `read_request`
    (`Content-Length:` / `content-length:`), and relies on short reads to terminate.
    (`src/socket.cpp`)
-9. **Duplicate route-matching logic** exists in `App::match_route` and
+6. **Duplicate route-matching logic** exists in `App::match_route` and
    `FlowStore::match_route`; they must be kept in sync manually.
-10. **Two divergent frontends** (`builder.html` inline JS vs `builder.js`+`builder.css`),
-    with different styling systems and minor behavioral differences.
-11. **Runtime CDN dependency** in `builder.html` (Tailwind + Google Fonts).
-12. **Response has no "already sent" guard**; handlers that forget `send()` produce an
-    empty response (connection just closes).
-13. **HEAD is not special-cased**; a HEAD route can emit a body.
-14. **TLS tests are manual only:** `nomos_tests` does not yet include automated HTTPS
+7. **Two divergent frontends** (`builder.html` inline JS vs `builder.js`+`builder.css`),
+   with different styling systems and minor behavioral differences.
+8. **Runtime CDN dependency** in `builder.html` (Tailwind + Google Fonts).
+9. **HEAD is not special-cased**; a HEAD route can emit a body.
+10. **TLS tests are manual only:** `nomos_tests` does not yet include automated HTTPS
     or OpenSSL handshake tests (verified via self-signed cert + `curl -k`).
-15. **`build/` and `.cache/clangd` may reference source files that no longer exist** —
+11. **`build/` and `.cache/clangd` may reference source files that no longer exist** —
     leftover from an earlier architecture; not used by the current build.
 
 ---

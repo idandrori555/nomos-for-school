@@ -928,17 +928,19 @@ async function saveFlow() {
 async function testFlow() {
   const raw = $('flowPath').value.trim() || '/';
   const p = raw.replace(/:[A-Za-z0-9_]+/g, 'demo').split('?')[0] || '/';
+  const selectedMethod = ($('flowMethod').value || 'GET').toUpperCase();
+  const method = selectedMethod === 'ALL' ? 'GET' : selectedMethod;
   const pane = $('testResult');
   switchTab('test');
-  setStatus('GET ' + p + ' …', 'busy'); 
+  setStatus(method + ' ' + p + ' …', 'busy'); 
   pane.className = 'test-result text-xs font-mono text-slate-400 whitespace-pre-wrap'; 
-  pane.textContent = 'GET ' + p + ' …';
+  pane.textContent = method + ' ' + p + ' …';
   try {
-    const r = await fetch(p);
+    const r = await fetch(p, { method });
     const t = await r.text();
     pane.className = 'test-result text-xs font-mono whitespace-pre-wrap ' + (r.ok ? 'text-emerald-300' : 'text-rose-300');
-    pane.textContent = `${r.status} ${p}\n\n${t.slice(0, 1200)}`;
-    log(`${r.status} ${p} → ${t.slice(0, 120)}`, r.ok ? 'ok' : 'err');
+    pane.textContent = `${r.status} ${method} ${p}\n\n${t.slice(0, 1200)}`;
+    log(`${r.status} ${method} ${p} → ${t.slice(0, 120)}`, r.ok ? 'ok' : 'err');
     setStatus(`${r.status} from ${p}`, r.ok ? 'ok' : 'err');
   } catch (e) { 
     pane.className = 'test-result text-xs font-mono whitespace-pre-wrap text-rose-400'; 

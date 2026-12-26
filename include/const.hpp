@@ -21,7 +21,11 @@ constexpr types::status_t HTTP_STATUS_NO_CONTENT = 204;
 constexpr types::status_t HTTP_STATUS_MOVED_PERMANENTLY = 301;
 constexpr types::status_t HTTP_STATUS_FOUND = 302;
 constexpr types::status_t HTTP_STATUS_BAD_REQUEST = 400;
+constexpr types::status_t HTTP_STATUS_UNAUTHORIZED = 401;
+constexpr types::status_t HTTP_STATUS_FORBIDDEN = 403;
 constexpr types::status_t HTTP_STATUS_NOT_FOUND = 404;
+constexpr types::status_t HTTP_STATUS_METHOD_NOT_ALLOWED = 405;
+constexpr types::status_t HTTP_STATUS_TOO_MANY_REQUESTS = 429;
 constexpr types::status_t HTTP_STATUS_INTERNAL_SERVER_ERROR = 500;
 
 constexpr int MAX_CHUNK_SIZE = 4096;

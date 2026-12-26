@@ -263,7 +263,8 @@ Fluent builder passed to handlers:
 | `file(path)` | Read file into body and set MIME type by extension |
 | `redirect(url, status=302)` | Send immediate `301`/`302` redirect |
 | `send_status(code)` | Send standard status code and short text body |
-| `send(body="")` | Serialize headers and body and write to the client socket |
+| `send(body="")` | Serialize headers and body and write to the client socket (guards against double-sends) |
+| `is_sent()` | Returns `true` after `send()` has been called |
 
 ### `nomos::flow` (Visual Flow Engine)
 
@@ -279,11 +280,8 @@ Fluent builder passed to handlers:
 ## Known Limitations
 
 - Blocking I/O with one connection per worker thread and a fixed pool size of 10 in `App` (no keep-alive, chunked transfer encoding, or read timeouts).
-- Middleware does not short-circuit route execution if it sends a response without calling `next()`.
-- `Response::file()` does not enforce path-traversal restrictions—validate untrusted paths before passing them in.
 - `Response::header()` matches header names case-sensitively (unlike `Request::get_header()`).
-- `Response::get_status_line()` only maps `200`, `201`, `204`, `301`, `302`, `400`, `404`, and `500`—other status codes (such as `401` from the `auth` flow block) fall back to `HTTP/1.1 500 Internal Server Error`.
-- `App::listen()` / `App::listen_https()` run an infinite loop with no shutdown API and return silently if socket or TLS setup fails.
+- `App::listen()` / `App::listen_https()` run an infinite loop with no shutdown API (errors during socket or TLS setup are logged to `stderr`).
 - See [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) for a full architecture walkthrough and additional technical notes.
 
 ---
@@ -301,12 +299,12 @@ Contributions are welcome!
 ## Roadmap
 
 - [x] Optional HTTPS / TLS support (`NOMOS_ENABLE_TLS`, OpenSSL)
+- [x] Additional HTTP status lines (`401`, `403`, `405`, `429`, generic fallback)
+- [x] Middleware short-circuiting & response-sent guard (`Response::is_sent()`)
+- [x] Path-traversal protection in `Response::file()` and flow `file` blocks
 - [ ] General JSON request body parsing
 - [ ] Chunked transfer encoding & HTTP keep-alive
-- [ ] Additional HTTP status lines (`401`, `403`, `405`, `429`, etc.)
-- [ ] Middleware short-circuiting & response-sent guard
-- [ ] Path-traversal protection in `Response::file()`
-- [ ] Graceful shutdown & error reporting from `App::listen()`
+- [ ] Graceful shutdown API for `App::listen()`
 - [ ] Windows CI workflow
 - [ ] Expanded unit tests (headers/query/cookies, routing, responses, flows, TLS)
 

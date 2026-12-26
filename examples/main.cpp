@@ -2,11 +2,34 @@
 #include "nomos.hpp"
 #include "types.hpp"
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 
 namespace
 {
+std::string escape_json_str(std::string_view s)
+{
+  std::string out;
+  out.reserve(s.size() + 4);
+  for (char c : s)
+  {
+    if (c == '"')
+      out += "\\\"";
+    else if (c == '\\')
+      out += "\\\\";
+    else if (c == '\n')
+      out += "\\n";
+    else if (c == '\r')
+      out += "\\r";
+    else if (c == '\t')
+      out += "\\t";
+    else
+      out.push_back(c);
+  }
+  return out;
+}
+
 // Serves examples/public/* regardless of CWD (examples/, repo root, or build/).
 bool serve_public(nomos::http::Response &res, const std::string &filename)
 {
@@ -18,10 +41,11 @@ bool serve_public(nomos::http::Response &res, const std::string &filename)
   };
   for (const auto &p : paths)
   {
-    std::ifstream probe(p, std::ios::binary);
-    if (probe.good())
+    std::error_code ec;
+    auto canonical = std::filesystem::canonical(p, ec);
+    if (!ec && std::filesystem::is_regular_file(canonical, ec))
     {
-      res.file(p).send();
+      res.file(canonical.string()).send();
       return true;
     }
   }
@@ -98,7 +122,7 @@ int main()
              std::string id = flow->id;
              g_flows.save(std::move(*flow));
              g_flows.save_default();
-             res.json("{\"ok\":true,\"id\":\"" + id + "\"}").send();
+             res.json("{\"ok\":true,\"id\":\"" + escape_json_str(id) + "\"}").send();
            });
 
   // Dynamic flows run here when no static route matched.

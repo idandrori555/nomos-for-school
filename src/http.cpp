@@ -1,6 +1,7 @@
 #include "http.hpp"
 #include "const.hpp"
 #include "socket.hpp"
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -359,14 +360,26 @@ std::string Response::get_status_line(types::status_t status) noexcept
   case consts::HTTP_STATUS_BAD_REQUEST:
     return "HTTP/1.1 400 Bad Request";
 
+  case consts::HTTP_STATUS_UNAUTHORIZED:
+    return "HTTP/1.1 401 Unauthorized";
+
+  case consts::HTTP_STATUS_FORBIDDEN:
+    return "HTTP/1.1 403 Forbidden";
+
   case consts::HTTP_STATUS_NOT_FOUND:
     return "HTTP/1.1 404 Not Found";
+
+  case consts::HTTP_STATUS_METHOD_NOT_ALLOWED:
+    return "HTTP/1.1 405 Method Not Allowed";
+
+  case consts::HTTP_STATUS_TOO_MANY_REQUESTS:
+    return "HTTP/1.1 429 Too Many Requests";
 
   case consts::HTTP_STATUS_INTERNAL_SERVER_ERROR:
     return "HTTP/1.1 500 Internal Server Error";
 
   default:
-    return "HTTP/1.1 500 Internal Server Error";
+    return std::format("HTTP/1.1 {} Error", status);
   }
 }
 
@@ -452,6 +465,18 @@ Response &Response::json(std::string_view json_body) noexcept
 
 Response &Response::file(std::string_view file_path) noexcept
 {
+  // Reject path traversal segments ("..") to avoid exposing files outside the target folder.
+  std::filesystem::path fs_path{file_path};
+  for (const auto &part : fs_path)
+  {
+    if (part == "..")
+    {
+      m_status = consts::HTTP_STATUS_FORBIDDEN;
+      m_body = "Forbidden";
+      return *this;
+    }
+  }
+
   // Set correct content type
   header("Content-Type", std::string{get_content_type(file_path)});
 
@@ -508,6 +533,9 @@ void Response::send_status(types::status_t status) noexcept
 
 void Response::send(std::string_view response) const noexcept
 {
+  if (m_sent)
+    return;
+
   std::string_view real_body;
   if (!response.empty())
     real_body = response;
@@ -524,6 +552,7 @@ void Response::send(std::string_view response) const noexcept
       get_headers_str(m_headers),
       real_body);
 
+  m_sent = true;
   internal::SocketEngine::send_response(m_client_fd, full_response, m_ssl);
 };
 }; // namespace nomos::http

@@ -1,6 +1,7 @@
 #include "flow.hpp"
 #include <chrono>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <mutex>
@@ -1048,9 +1049,15 @@ void FlowExecutor::execute(const Flow &flow, const http::Request &req, http::Res
       std::time_t t = std::chrono::system_clock::to_time_t(now);
       char buf[32] = "";
 
-      // Format as UTC ISO-8601 (gmtime is fine for the demo's 1-second resolution).
-      if (std::tm *gm = std::gmtime(&t))
-        std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", gm);
+      // Format as UTC ISO-8601 using thread-safe gmtime variants.
+      std::tm gm_buf{};
+#ifdef NOMOS_IS_WINDOWS
+      bool ok = (gmtime_s(&gm_buf, &t) == 0);
+#else
+      bool ok = (gmtime_r(&t, &gm_buf) != nullptr);
+#endif
+      if (ok)
+        std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &gm_buf);
 
       vars[as] = std::to_string(epoch);
       vars[as + ".iso"] = buf;
@@ -1092,7 +1099,7 @@ void FlowExecutor::execute(const Flow &flow, const http::Request &req, http::Res
 
       if (k.empty() || got.empty() || (!expected.empty() && got != expected))
       {
-        res.status(400).json("{\"ok\":false,\"error\":\"missing query: " + k + "\"}").send();
+        res.status(400).json("{\"ok\":false,\"error\":\"missing query: " + json_escape(k) + "\"}").send();
         return;
       }
 
@@ -1107,7 +1114,7 @@ void FlowExecutor::execute(const Flow &flow, const http::Request &req, http::Res
 
       if (k.empty() || got.empty() || (!expected.empty() && got != expected))
       {
-        res.status(400).json("{\"ok\":false,\"error\":\"missing header: " + k + "\"}").send();
+        res.status(400).json("{\"ok\":false,\"error\":\"missing header: " + json_escape(k) + "\"}").send();
         return;
       }
 
@@ -1190,6 +1197,24 @@ void FlowExecutor::execute(const Flow &flow, const http::Request &req, http::Res
         p = render_template(it->second, req, params, vars);
       if (p.empty())
         p = "public/index.html";
+
+      // Block absolute paths and ".." traversal from untrusted flow inputs.
+      std::filesystem::path fs_path{p};
+      bool traversal = fs_path.is_absolute();
+      for (const auto &part : fs_path)
+      {
+        if (part == "..")
+        {
+          traversal = true;
+          break;
+        }
+      }
+
+      if (traversal)
+      {
+        res.status(403).json("{\"ok\":false,\"error\":\"forbidden\"}").send();
+        return;
+      }
 
       res.file(p).send();
       return;

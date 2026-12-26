@@ -1,6 +1,7 @@
 #include "nomos.hpp"
 #include "socket.hpp"
 #include "types.hpp"
+#include <iostream>
 
 namespace nomos
 {
@@ -23,12 +24,40 @@ void App::listen_impl(port_t port, std::string_view cert_file, std::string_view 
   {
     auto tls_result = engine.init_tls(cert_file, key_file);
     if (!tls_result.has_value())
+    {
+#ifdef NOMOS_ENABLE_TLS
+      std::cerr << "Nomos TLS error: failed to load certificate/key ('" << cert_file << "', '" << key_file << "')"
+                << std::endl;
+#else
+      std::cerr << "Nomos TLS error: built without OpenSSL support (configure with -DNOMOS_ENABLE_TLS=ON)"
+                << std::endl;
+#endif
       return;
+    }
   }
 
   auto listen_result = engine.listen(port);
   if (!listen_result.has_value())
+  {
+    std::string_view reason = "unknown error";
+    switch (listen_result.error())
+    {
+    case internal::SocketError::CreateFailed:
+      reason = "failed to create socket";
+      break;
+    case internal::SocketError::BindFailed:
+      reason = "failed to bind port (already in use?)";
+      break;
+    case internal::SocketError::ListenFailed:
+      reason = "failed to listen on socket";
+      break;
+    case internal::SocketError::TlsInitFailed:
+      reason = "TLS initialization failed";
+      break;
+    }
+    std::cerr << "Nomos listen error on port " << port << ": " << reason << std::endl;
     return;
+  }
 
   if (callback)
     callback(port);
@@ -114,6 +143,13 @@ void App::listen_impl(port_t port, std::string_view cert_file, std::string_view 
                             }
 
                             execute_all_middleware(*req, res);
+
+                            // If middleware already sent a response (e.g. auth rejection), skip routing.
+                            if (res.is_sent())
+                            {
+                              internal::SocketEngine::close_connection(client_fd, ssl);
+                              return;
+                            }
 
                             bool route_found = false;
 
