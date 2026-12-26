@@ -5,6 +5,7 @@ namespace nomos::internal
 {
 ThreadPool::ThreadPool(size_t num_threads)
 {
+  // Worker threads wait for tasks until stop is requested AND the queue is empty.
   m_threads.reserve(num_threads);
   for (auto i{0zu}; i < num_threads; i++)
   {

@@ -17,6 +17,10 @@
 
 namespace nomos::internal
 {
+// ---------------------------------------------------------------------------
+// TLS lifecycle (OpenSSL when NOMOS_ENABLE_TLS is enabled)
+// ---------------------------------------------------------------------------
+
 SocketEngine::~SocketEngine() noexcept
 {
 #ifdef NOMOS_ENABLE_TLS
@@ -60,6 +64,10 @@ std::expected<void, SocketError> SocketEngine::init_tls(std::string_view cert_fi
   return std::unexpected(SocketError::TlsInitFailed);
 #endif
 }
+
+// ---------------------------------------------------------------------------
+// Socket setup & accept
+// ---------------------------------------------------------------------------
 
 // init bind and listen
 std::expected<void, SocketError> SocketEngine::listen(port_t port) noexcept
@@ -114,6 +122,10 @@ socket_t SocketEngine::accept_connection(void) noexcept
 #endif
   return accept(server_fd, reinterpret_cast<struct sockaddr *>(&client_addr), &client_addr_len);
 };
+
+// ---------------------------------------------------------------------------
+// Per-connection I/O (branches on ssl != nullptr for TLS vs plain TCP)
+// ---------------------------------------------------------------------------
 
 // Perform TLS handshake on an accepted socket.
 void *SocketEngine::accept_tls(void *ssl_ctx, socket_t client_fd) noexcept

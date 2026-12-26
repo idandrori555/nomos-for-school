@@ -162,12 +162,13 @@ void App::setFallback(NomosRouteHandler handler)
   m_fallback = std::move(handler);
 }
 
+// Matches "/users/:id" against "/users/42" and stores captured params in `out_params`.
 bool App::match_route(std::string_view pattern, std::string_view path,
                       std::unordered_map<std::string, std::string> &out_params) noexcept
 {
   out_params.clear();
 
-  // Fast path: no params in pattern -> exact match only.
+  // Fast path: no ":param" segments means exact equality is enough.
   if (pattern.find(':') == std::string_view::npos)
     return pattern == path;
 
@@ -175,16 +176,20 @@ bool App::match_route(std::string_view pattern, std::string_view path,
   {
     if (pos >= s.size() || s[pos] != '/')
       return {{}, std::string_view::npos};
+
     size_t end = s.find('/', pos + 1);
     std::string_view seg = (end == std::string_view::npos) ? s.substr(pos + 1) : s.substr(pos + 1, end - (pos + 1));
     return {seg, end};
   };
 
-  size_t pi = 0, qi = 0;
+  size_t pi = 0;
+  size_t qi = 0;
+
   while (true)
   {
     bool p_end = (pi >= pattern.size());
     bool q_end = (qi >= path.size());
+
     if (p_end && q_end)
       return true;
     if (p_end != q_end)
@@ -192,15 +197,16 @@ bool App::match_route(std::string_view pattern, std::string_view path,
 
     auto [p_seg, p_next] = next_segment(pattern, pi);
     auto [q_seg, q_next] = next_segment(path, qi);
+
     if (p_seg.data() == nullptr || q_seg.data() == nullptr)
       return false;
 
     if (!p_seg.empty() && p_seg.front() == ':')
     {
-      // ":name" matches any single non-empty segment (URL-decoded already at parse time for query only,
-      // so decode here for path values).
+      // ":name" matches any single non-empty segment (URL-decoded here since parse() only decodes query params).
       if (q_seg.empty() || p_seg.size() < 2)
         return false;
+
       out_params.emplace(std::string(p_seg.substr(1)), http::HttpParser::url_decode(q_seg));
     }
     else if (p_seg != q_seg)
@@ -212,11 +218,13 @@ bool App::match_route(std::string_view pattern, std::string_view path,
       return true;
     if ((p_next == std::string_view::npos) != (q_next == std::string_view::npos))
       return false;
+
     pi = p_next;
     qi = q_next;
   }
 }
 
+// Runs global and matching prefix-scoped middleware in registration order.
 void App::execute_all_middleware(http::Request &req, http::Response &res)
 {
   if (m_middleware.empty())

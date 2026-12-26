@@ -8,7 +8,11 @@
 
 namespace nomos::http
 {
-// Helper to extract the method, path, and version from the start line
+// ---------------------------------------------------------------------------
+// HttpParser
+// ---------------------------------------------------------------------------
+
+// Splits the HTTP start line ("GET /path HTTP/1.1") into method, target, and version.
 bool HttpParser::parse_start_line(std::string_view line, std::string_view &method, std::string_view &path, std::string_view &version) noexcept
 {
   size_t first_space = line.find(' ');
@@ -26,17 +30,16 @@ bool HttpParser::parse_start_line(std::string_view line, std::string_view &metho
   return !method.empty() && !path.empty() && !version.empty();
 }
 
-// Helper to trim leading spaces from header values
+// Trims leading ASCII spaces from a header value.
 std::string_view trim_leading_spaces(std::string_view str) noexcept
 {
   while (!str.empty() && str.front() == ' ')
-  {
     str.remove_prefix(1);
-  }
+
   return str;
 }
 
-// Helper to populate the headers vector
+// Parses CRLF-delimited "Key: Value" lines into a Headers vector.
 Headers HttpParser::parse_headers(std::string_view header_section) noexcept
 {
   Headers headers;
@@ -57,7 +60,6 @@ Headers HttpParser::parse_headers(std::string_view header_section) noexcept
     {
       std::string_view key = line.substr(0, colon);
       std::string_view value = trim_leading_spaces(line.substr(colon + 1));
-
       headers.push_back({std::string(key), std::string(value)});
     }
 
@@ -70,11 +72,14 @@ Headers HttpParser::parse_headers(std::string_view header_section) noexcept
   return headers;
 }
 
+// Parses a raw HTTP/1.1 request string into a Request object.
+// Returns std::nullopt if the input is empty or the request line is malformed.
 std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
 {
   if (raw_http.empty())
     return std::nullopt;
 
+  // 1. Parse the start line (e.g. "GET /users?a=1 HTTP/1.1").
   size_t first_line_end = raw_http.find("\r\n");
   if (first_line_end == std::string_view::npos)
     return std::nullopt;
@@ -85,42 +90,49 @@ std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
   if (!parse_start_line(start_line, method, target, version))
     return std::nullopt;
 
+  // 2. Separate headers from the body using the blank line ("\r\n\r\n").
   size_t header_end = raw_http.find("\r\n\r\n");
   std::string_view header_section = (header_end == std::string_view::npos) ? raw_http : raw_http.substr(0, header_end);
   std::string_view body = (header_end == std::string_view::npos) ? "" : raw_http.substr(header_end + 4);
 
   std::string_view remaining_headers = "";
   if (header_end != std::string_view::npos && (first_line_end + 2) < header_end)
-  {
     remaining_headers = header_section.substr(first_line_end + 2);
-  }
+
   Headers headers = parse_headers(remaining_headers);
 
-  // Split target into path + query string so "/users?a=b" routes as "/users".
+  // 3. Split target into path + URL-decoded query params so "/users?a=b" routes as "/users".
   std::string path;
   std::unordered_map<std::string, std::string> query;
+
   if (size_t q = target.find('?'); q != std::string_view::npos)
   {
     path = std::string(target.substr(0, q));
     std::string_view qs = target.substr(q + 1);
-    // Drop fragment if a client ever sends one.
+
+    // Strip any URL fragment if a client happens to include one.
     if (size_t h = qs.find('#'); h != std::string_view::npos)
       qs = qs.substr(0, h);
+
     size_t pos = 0;
     while (pos <= qs.size())
     {
       size_t amp = qs.find('&', pos);
       std::string_view pair = (amp == std::string_view::npos) ? qs.substr(pos) : qs.substr(pos, amp - pos);
+
       if (!pair.empty())
       {
         size_t eq = pair.find('=');
         std::string key = url_decode(eq == std::string_view::npos ? pair : pair.substr(0, eq));
         std::string val = (eq == std::string_view::npos) ? "" : url_decode(pair.substr(eq + 1));
+
         if (!key.empty())
           query.emplace(std::move(key), std::move(val));
       }
+
       if (amp == std::string_view::npos)
         break;
+
       pos = amp + 1;
     }
   }
@@ -128,33 +140,40 @@ std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
   {
     path = std::string(target);
   }
+
   if (path.empty())
     path = "/";
 
-  // Parse Cookie header(s): "a=1; b=2".
+  // 4. Parse Cookie header(s): "a=1; b=2" (header name match is case-insensitive).
   std::unordered_map<std::string, std::string> cookies;
+
   for (const auto &h : headers)
   {
-    // Header names are case-insensitive; accept any casing of "Cookie".
     std::string lower;
     lower.reserve(h.key.size());
     for (char c : h.key)
       lower.push_back(static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c));
+
     if (lower != "cookie")
       continue;
+
     std::string_view rest{h.value};
     size_t pos = 0;
+
     while (pos < rest.size())
     {
       while (pos < rest.size() && (rest[pos] == ' ' || rest[pos] == ';'))
         ++pos;
+
       size_t end = rest.find(';', pos);
       std::string_view part = (end == std::string_view::npos) ? rest.substr(pos) : rest.substr(pos, end - pos);
       size_t eq = part.find('=');
+
       if (eq != std::string_view::npos)
       {
         std::string_view k = part.substr(0, eq);
         std::string_view v = part.substr(eq + 1);
+
         while (!k.empty() && k.front() == ' ')
           k.remove_prefix(1);
         while (!k.empty() && k.back() == ' ')
@@ -163,11 +182,14 @@ std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
           v.remove_prefix(1);
         while (!v.empty() && v.back() == ' ')
           v.remove_suffix(1);
+
         if (!k.empty())
           cookies.emplace(std::string(k), url_decode(v));
       }
+
       if (end == std::string_view::npos)
         break;
+
       pos = end + 1;
     }
   }
@@ -176,13 +198,16 @@ std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
                  std::move(cookies)};
 }
 
+// Decodes URL-encoded strings: '+' becomes ' ' and '%XX' becomes the byte value.
 std::string HttpParser::url_decode(std::string_view encoded) noexcept
 {
   std::string out;
   out.reserve(encoded.size());
+
   for (size_t i = 0; i < encoded.size(); ++i)
   {
     char c = encoded[i];
+
     if (c == '+')
     {
       out.push_back(' ');
@@ -199,6 +224,7 @@ std::string HttpParser::url_decode(std::string_view encoded) noexcept
           return h - 'A' + 10;
         return -1;
       };
+
       if (i + 2 < encoded.size())
       {
         int hi = hex(encoded[i + 1]);
@@ -210,6 +236,7 @@ std::string HttpParser::url_decode(std::string_view encoded) noexcept
           continue;
         }
       }
+
       out.push_back(c);
     }
     else
@@ -217,8 +244,13 @@ std::string HttpParser::url_decode(std::string_view encoded) noexcept
       out.push_back(c);
     }
   }
+
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Request accessors
+// ---------------------------------------------------------------------------
 
 namespace
 {
@@ -281,6 +313,10 @@ std::string Request::cookie(std::string_view name, std::string_view fallback) co
     return it->second;
   return std::string(fallback);
 }
+
+// ---------------------------------------------------------------------------
+// Response builder
+// ---------------------------------------------------------------------------
 
 Response::Response(types::socket_t client_fd, void *ssl) noexcept
     : m_client_fd(client_fd), m_ssl(ssl), m_status(consts::HTTP_STATUS_OK)

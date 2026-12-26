@@ -310,7 +310,7 @@ Contributions are welcome!
 - [ ] Path-traversal protection in `Response::file()`
 - [ ] Graceful shutdown & error reporting from `App::listen()`
 - [ ] Windows CI workflow
-- [ ] Expanded unit tests (headers/query/cookies, routing, responses, flows, SHA-256, TLS)
+- [ ] Expanded unit tests (headers/query/cookies, routing, responses, flows, TLS)
 
 ---
 

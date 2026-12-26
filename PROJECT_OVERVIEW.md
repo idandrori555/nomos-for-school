@@ -60,7 +60,7 @@ older TODO notes for features that are already implemented (`Request` accessors 
 ```
 nomos-for-school/
 ├── CMakeLists.txt              # Build: static lib, example, tests
-├── README.md                   # Marketing + API + (stale) roadmap
+├── README.md                   # Overview, quickstart, API, roadmap
 ├── TASKS.txt                   # Open TODO notes
 ├── LICENSE                     # MIT
 ├── .clangd                     # clangd flags (C++23, warnings)
@@ -84,7 +84,7 @@ nomos-for-school/
 │   ├── http.cpp                # Parser, Request accessors, Response impl
 │   ├── socket.cpp              # Socket engine (Linux + Windows)
 │   ├── thread_pool.cpp         # jthread worker pool
-│   └── flow.cpp                # Flow store, JSON parser, executor, SHA-256, KV
+│   └── flow.cpp                # Flow store, JSON parser, executor, KV
 │
 ├── examples/
 │   ├── main.cpp                # Demo server on :1234 + flow API + builder
@@ -639,7 +639,7 @@ Persistence is best-effort and path-dependent on the current working directory.
 - `parse_json` — accepts either `{"trigger":{"method","path"},"blocks":[...]}` or a flat
   `{"method","path",...}`; defaults id to `"flow1"`, method to `GET`, uppercases method;
   requires a path. Parses block objects via `parse_block_object`, which extracts a known
-  set of string props (`message, status, body, json, path, contentType, file, text, as,
+  set of string props (`message, status, body, json, path, contentType, file, as,
   token, header, name, step, key, value, default, url, ms, min, max, expected, format`),
   defaults unknown types to `"log"`, aliases `file` prop to `path` for `file` blocks.
   Limits: 32 blocks/flow.
@@ -814,7 +814,7 @@ Does **not** test headers, query, cookies, URL decoding, or routing.
   checks the count.
 - Destructor lifecycle: jams 2 workers with spin loops, enqueues 5 more tasks, releases
   the spin flag, and confirms destruction does not deadlock (`SUCCEED`).
-Does not test routing, sockets, response building, flows, KV, or SHA-256.
+Does not test routing, sockets, response building, flows, KV, or TLS.
 
 ---
 
@@ -880,7 +880,7 @@ Does not test routing, sockets, response building, flows, KV, or SHA-256.
   socket setup errors.
 - **No exceptions policy:** parser and flow code are `noexcept` and return
   `optional`/`bool`/fallback values.
-- **Dependency-free subsystems:** custom JSON reader/writer, SHA-256, KV persistence.
+- **Dependency-free subsystems:** custom JSON reader/writer and KV persistence.
 
 ---
 
