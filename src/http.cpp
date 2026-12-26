@@ -282,7 +282,8 @@ std::string Request::cookie(std::string_view name, std::string_view fallback) co
   return std::string(fallback);
 }
 
-Response::Response(types::socket_t client_fd) noexcept : m_client_fd(client_fd), m_status(consts::HTTP_STATUS_OK)
+Response::Response(types::socket_t client_fd, void *ssl) noexcept
+    : m_client_fd(client_fd), m_ssl(ssl), m_status(consts::HTTP_STATUS_OK)
 {
   // Default headers
   m_headers.push_back({"Server", "Nomos"});
@@ -487,6 +488,6 @@ void Response::send(std::string_view response) const noexcept
       get_headers_str(m_headers),
       real_body);
 
-  internal::SocketEngine::send_response(m_client_fd, full_response);
+  internal::SocketEngine::send_response(m_client_fd, full_response, m_ssl);
 };
 }; // namespace nomos::http

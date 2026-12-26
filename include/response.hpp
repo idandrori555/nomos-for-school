@@ -10,6 +10,7 @@ class Response
 {
 private:
   types::socket_t m_client_fd;
+  void *m_ssl{nullptr}; // Opaque SSL* when serving HTTPS
   types::status_t m_status;
   std::string m_body;
   types::Headers m_headers;
@@ -19,7 +20,7 @@ private:
   static std::string_view get_content_type(std::string_view file_path) noexcept;
 
 public:
-  Response(types::socket_t client_fd) noexcept;
+  Response(types::socket_t client_fd, void *ssl = nullptr) noexcept;
   ~Response() noexcept = default;
 
   Response &status(types::status_t status) noexcept;

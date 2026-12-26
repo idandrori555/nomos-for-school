@@ -6,7 +6,25 @@ namespace nomos
 {
 void App::listen(port_t port, NomosListenCallback callback)
 {
+  listen_impl(port, "", "", false, std::move(callback));
+}
+
+void App::listen_https(port_t port, std::string_view cert_file, std::string_view key_file, NomosListenCallback callback)
+{
+  listen_impl(port, cert_file, key_file, true, std::move(callback));
+}
+
+void App::listen_impl(port_t port, std::string_view cert_file, std::string_view key_file, bool use_tls,
+                      NomosListenCallback callback)
+{
   internal::SocketEngine engine;
+
+  if (use_tls)
+  {
+    auto tls_result = engine.init_tls(cert_file, key_file);
+    if (!tls_result.has_value())
+      return;
+  }
 
   auto listen_result = engine.listen(port);
   if (!listen_result.has_value())
@@ -14,6 +32,8 @@ void App::listen(port_t port, NomosListenCallback callback)
 
   if (callback)
     callback(port);
+
+  void *ssl_ctx = engine.ssl_ctx;
 
   // Runs a route's handler chain; each handler must call next() to continue.
   // (Simple 2-arg handlers are wrapped to auto-call next, see wrap_handler.)
@@ -69,16 +89,27 @@ void App::listen(port_t port, NomosListenCallback callback)
     if (client_fd == consts::INVALID_SOCKET)
       continue;
 
-    m_thread_pool.enqueue([this, client_fd, run_chain, find_handlers]()
+    m_thread_pool.enqueue([this, client_fd, ssl_ctx, use_tls, run_chain, find_handlers]()
                           {
-                            std::string raw_request = internal::SocketEngine::read_request(client_fd);
-                            http::Response res{client_fd};
+                            void *ssl = nullptr;
+                            if (use_tls)
+                            {
+                              ssl = internal::SocketEngine::accept_tls(ssl_ctx, client_fd);
+                              if (ssl == nullptr)
+                              {
+                                internal::SocketEngine::close_connection(client_fd);
+                                return;
+                              }
+                            }
+
+                            std::string raw_request = internal::SocketEngine::read_request(client_fd, ssl);
+                            http::Response res{client_fd, ssl};
 
                             auto req = http::HttpParser::parse(raw_request);
                             if (!req.has_value())
                             {
                               res.status(consts::HTTP_STATUS_BAD_REQUEST).send("Bad Request!");
-                              internal::SocketEngine::close_connection(client_fd);
+                              internal::SocketEngine::close_connection(client_fd, ssl);
                               return;
                             }
 
@@ -116,7 +147,7 @@ void App::listen(port_t port, NomosListenCallback callback)
                                 res.status(consts::HTTP_STATUS_NOT_FOUND).send("Not Found!");
                             }
 
-                            internal::SocketEngine::close_connection(client_fd);
+                            internal::SocketEngine::close_connection(client_fd, ssl);
                           });
   }
 }

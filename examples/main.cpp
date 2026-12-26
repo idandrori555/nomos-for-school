@@ -1,6 +1,7 @@
 #include "flow.hpp"
 #include "nomos.hpp"
 #include "types.hpp"
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 
@@ -114,12 +115,30 @@ int main()
                     flow::FlowExecutor::execute(*flow, req, res, params);
                   });
 
-  // Start listening on port 1234
-  app.listen(1234, [](auto port)
-             {
-               std::cout << "Nomos server online at http://localhost:" << port << std::endl;
-               std::cout << "Visual builder at http://localhost:" << port << "/builder" << std::endl;
-             });
+  // Start listening on port 1234 (HTTPS if both NOMOS_TLS_CERT and NOMOS_TLS_KEY are set)
+  const char *tls_cert = std::getenv("NOMOS_TLS_CERT");
+  const char *tls_key = std::getenv("NOMOS_TLS_KEY");
+  const bool use_https = tls_cert != nullptr && tls_cert[0] != '\0' && tls_key != nullptr && tls_key[0] != '\0';
+
+  if (use_https)
+  {
+    app.listen_https(1234, tls_cert, tls_key, [](auto port)
+                     {
+                       std::cout << "Nomos server online at https://localhost:" << port << std::endl;
+                       std::cout << "Visual builder at https://localhost:" << port << "/builder" << std::endl;
+                     });
+  }
+  else
+  {
+    if ((tls_cert && tls_cert[0] != '\0') || (tls_key && tls_key[0] != '\0'))
+      std::cerr << "Both NOMOS_TLS_CERT and NOMOS_TLS_KEY must be set for HTTPS; falling back to HTTP." << std::endl;
+
+    app.listen(1234, [](auto port)
+               {
+                 std::cout << "Nomos server online at http://localhost:" << port << std::endl;
+                 std::cout << "Visual builder at http://localhost:" << port << "/builder" << std::endl;
+               });
+  }
 
   return 0;
 }

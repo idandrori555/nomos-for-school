@@ -7,6 +7,8 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(NOMOS_ENABLE_TLS "Enable HTTPS/TLS support via OpenSSL" OFF)
+
 # Core Library
 add_library(nomos
     src/nomos.cpp
@@ -19,6 +21,12 @@ add_library(nomos
 target_include_directories(nomos PUBLIC 
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
+
+if(NOMOS_ENABLE_TLS)
+    find_package(OpenSSL REQUIRED)
+    target_link_libraries(nomos PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    target_compile_definitions(nomos PUBLIC NOMOS_ENABLE_TLS)
+endif()
 
 # --- WINDOWS WINSOCK CONFIGURATION ---
 if(WIN32)

@@ -19,6 +19,8 @@ public:
   ~App(void) = default;
 
   void listen(port_t port, NomosListenCallback callback = (NomosListenCallback) nullptr);
+  void listen_https(port_t port, std::string_view cert_file, std::string_view key_file,
+                    NomosListenCallback callback = (NomosListenCallback) nullptr);
 
   void use(NomosMiddleware middleware);
   // Path-scoped middleware: runs only when req.path starts with prefix (express-style).
@@ -97,6 +99,8 @@ private:
 
   void add_route(std::string_view method, std::string_view path, NomosRouteHandler handler);
   void execute_all_middleware(http::Request &req, http::Response &res);
+  void listen_impl(port_t port, std::string_view cert_file, std::string_view key_file, bool use_tls,
+                   NomosListenCallback callback);
 
   // Matches "/users/:id" against "/users/42", filling out_params with {id: 42}.
   // Returns false when the pattern does not match (segment count or literal mismatch).
