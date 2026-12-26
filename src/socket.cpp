@@ -199,15 +199,15 @@ std::string SocketEngine::read_request(socket_t client_fd, void *ssl)
     {
       size_t body_len = out.size() - (header_end + 4);
       size_t content_len = 0;
-      size_t cl = out.find("Content-Length:");
-      if (cl == std::string::npos)
-        cl = out.find("content-length:");
-      if (cl != std::string::npos && cl < header_end)
+      size_t cl_pos = out.find("Content-Length:");
+      if (cl_pos == std::string::npos)
+        cl_pos = out.find("content-length:");
+      if (cl_pos != std::string::npos && cl_pos < header_end)
       {
         try
         {
-          size_t vstart = out.find(':', cl) + 1;
-          content_len = static_cast<size_t>(std::stoul(out.substr(vstart, header_end - vstart)));
+          size_t value_start = out.find(':', cl_pos) + 1;
+          content_len = static_cast<size_t>(std::stoul(out.substr(value_start, header_end - value_start)));
         }
         catch (...)
         {

@@ -106,35 +106,35 @@ std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
   std::string path;
   std::unordered_map<std::string, std::string> query;
 
-  if (size_t q = target.find('?'); q != std::string_view::npos)
+  if (size_t query_pos = target.find('?'); query_pos != std::string_view::npos)
   {
-    path = std::string(target.substr(0, q));
-    std::string_view qs = target.substr(q + 1);
+    path = std::string(target.substr(0, query_pos));
+    std::string_view query_str = target.substr(query_pos + 1);
 
     // Strip any URL fragment if a client happens to include one.
-    if (size_t h = qs.find('#'); h != std::string_view::npos)
-      qs = qs.substr(0, h);
+    if (size_t fragment_pos = query_str.find('#'); fragment_pos != std::string_view::npos)
+      query_str = query_str.substr(0, fragment_pos);
 
     size_t pos = 0;
-    while (pos <= qs.size())
+    while (pos <= query_str.size())
     {
-      size_t amp = qs.find('&', pos);
-      std::string_view pair = (amp == std::string_view::npos) ? qs.substr(pos) : qs.substr(pos, amp - pos);
+      size_t amp_pos = query_str.find('&', pos);
+      std::string_view pair = (amp_pos == std::string_view::npos) ? query_str.substr(pos) : query_str.substr(pos, amp_pos - pos);
 
       if (!pair.empty())
       {
-        size_t eq = pair.find('=');
-        std::string key = url_decode(eq == std::string_view::npos ? pair : pair.substr(0, eq));
-        std::string val = (eq == std::string_view::npos) ? "" : url_decode(pair.substr(eq + 1));
+        size_t eq_pos = pair.find('=');
+        std::string key = url_decode(eq_pos == std::string_view::npos ? pair : pair.substr(0, eq_pos));
+        std::string val = (eq_pos == std::string_view::npos) ? "" : url_decode(pair.substr(eq_pos + 1));
 
         if (!key.empty())
           query.emplace(std::move(key), std::move(val));
       }
 
-      if (amp == std::string_view::npos)
+      if (amp_pos == std::string_view::npos)
         break;
 
-      pos = amp + 1;
+      pos = amp_pos + 1;
     }
   }
   else
@@ -148,17 +148,17 @@ std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
   // 4. Parse Cookie header(s): "a=1; b=2" (header name match is case-insensitive).
   std::unordered_map<std::string, std::string> cookies;
 
-  for (const auto &h : headers)
+  for (const auto &header : headers)
   {
-    std::string lower;
-    lower.reserve(h.key.size());
-    for (char c : h.key)
-      lower.push_back(static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c));
+    std::string lower_key;
+    lower_key.reserve(header.key.size());
+    for (char ch : header.key)
+      lower_key.push_back(static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch));
 
-    if (lower != "cookie")
+    if (lower_key != "cookie")
       continue;
 
-    std::string_view rest{h.value};
+    std::string_view rest{header.value};
     size_t pos = 0;
 
     while (pos < rest.size())
@@ -168,24 +168,24 @@ std::optional<Request> HttpParser::parse(std::string_view raw_http) noexcept
 
       size_t end = rest.find(';', pos);
       std::string_view part = (end == std::string_view::npos) ? rest.substr(pos) : rest.substr(pos, end - pos);
-      size_t eq = part.find('=');
+      size_t eq_pos = part.find('=');
 
-      if (eq != std::string_view::npos)
+      if (eq_pos != std::string_view::npos)
       {
-        std::string_view k = part.substr(0, eq);
-        std::string_view v = part.substr(eq + 1);
+        std::string_view cookie_key = part.substr(0, eq_pos);
+        std::string_view cookie_val = part.substr(eq_pos + 1);
 
-        while (!k.empty() && k.front() == ' ')
-          k.remove_prefix(1);
-        while (!k.empty() && k.back() == ' ')
-          k.remove_suffix(1);
-        while (!v.empty() && v.front() == ' ')
-          v.remove_prefix(1);
-        while (!v.empty() && v.back() == ' ')
-          v.remove_suffix(1);
+        while (!cookie_key.empty() && cookie_key.front() == ' ')
+          cookie_key.remove_prefix(1);
+        while (!cookie_key.empty() && cookie_key.back() == ' ')
+          cookie_key.remove_suffix(1);
+        while (!cookie_val.empty() && cookie_val.front() == ' ')
+          cookie_val.remove_prefix(1);
+        while (!cookie_val.empty() && cookie_val.back() == ' ')
+          cookie_val.remove_suffix(1);
 
-        if (!k.empty())
-          cookies.emplace(std::string(k), url_decode(v));
+        if (!cookie_key.empty())
+          cookies.emplace(std::string(cookie_key), url_decode(cookie_val));
       }
 
       if (end == std::string_view::npos)
@@ -213,29 +213,26 @@ std::string HttpParser::url_decode(std::string_view encoded) noexcept
     {
       out.push_back(' ');
     }
-    else if (c == '%' && i + 2 < encoded.size() + 1)
+    else if (c == '%' && i + 2 < encoded.size())
     {
-      auto hex = [](char h) -> int
+      auto hex_value = [](char ch) -> int
       {
-        if (h >= '0' && h <= '9')
-          return h - '0';
-        if (h >= 'a' && h <= 'f')
-          return h - 'a' + 10;
-        if (h >= 'A' && h <= 'F')
-          return h - 'A' + 10;
+        if (ch >= '0' && ch <= '9')
+          return ch - '0';
+        if (ch >= 'a' && ch <= 'f')
+          return ch - 'a' + 10;
+        if (ch >= 'A' && ch <= 'F')
+          return ch - 'A' + 10;
         return -1;
       };
 
-      if (i + 2 < encoded.size())
+      int hi = hex_value(encoded[i + 1]);
+      int lo = hex_value(encoded[i + 2]);
+      if (hi >= 0 && lo >= 0)
       {
-        int hi = hex(encoded[i + 1]);
-        int lo = hex(encoded[i + 2]);
-        if (hi >= 0 && lo >= 0)
-        {
-          out.push_back(static_cast<char>((hi << 4) | lo));
-          i += 2;
-          continue;
-        }
+        out.push_back(static_cast<char>((hi << 4) | lo));
+        i += 2;
+        continue;
       }
 
       out.push_back(c);

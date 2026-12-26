@@ -313,7 +313,6 @@ public:
         if (ok)
           cur = (s.starts_with('-') ? -v : v);
 
-        (void)cur;
         next = cur + step;
 
         // Clamp so demo counters stay within a reasonable range.
@@ -435,13 +434,13 @@ private:
 };
 
 // Reads a single block object inside a flow's "blocks" array.
-FlowBlock parse_block_object(std::string_view obj) noexcept
+FlowBlock parse_block_object(std::string_view json_obj) noexcept
 {
-  FlowBlock b;
+  FlowBlock block;
 
-  std::string t;
-  if (extract_string_field(obj, "type", t))
-    b.type = t;
+  std::string block_type;
+  if (extract_string_field(json_obj, "type", block_type))
+    block.type = block_type;
 
   // All props stay strings until FlowExecutor::execute() parses numbers/defaults.
   const char *keys[] = {"message", "status", "body", "json", "path", "contentType", "file",
@@ -449,21 +448,21 @@ FlowBlock parse_block_object(std::string_view obj) noexcept
                         "value", "default", "url", "ms", "min", "max", "expected",
                         "format"};
 
-  for (auto k : keys)
+  for (auto key : keys)
   {
-    std::string v;
-    if (extract_string_field(obj, k, v))
-      b.props[k] = v;
+    std::string value;
+    if (extract_string_field(json_obj, key, value))
+      block.props[key] = value;
   }
 
-  if (b.type.empty())
-    b.type = "log";
+  if (block.type.empty())
+    block.type = "log";
 
   // Accept "file" as an alias for "path" on file blocks.
-  if (b.type == "file" && !b.props.count("path") && b.props.count("file"))
-    b.props["path"] = b.props["file"];
+  if (block.type == "file" && !block.props.count("path") && block.props.count("file"))
+    block.props["path"] = block.props["file"];
 
-  return b;
+  return block;
 }
 
 // Convenience wrapper for reading a flow block's property with a default.
@@ -549,44 +548,44 @@ bool FlowStore::match_route(std::string_view pattern, std::string_view path,
     return {seg, end};
   };
 
-  size_t pi = 0;
-  size_t qi = 0;
+  size_t pattern_pos = 0;
+  size_t path_pos = 0;
 
   while (true)
   {
-    bool p_end = (pi >= pattern.size());
-    bool q_end = (qi >= path.size());
+    bool pattern_done = (pattern_pos >= pattern.size());
+    bool path_done = (path_pos >= path.size());
 
-    if (p_end && q_end)
+    if (pattern_done && path_done)
       return true;
-    if (p_end != q_end)
+    if (pattern_done != path_done)
       return false;
 
-    auto [p_seg, p_next] = next_segment(pattern, pi);
-    auto [q_seg, q_next] = next_segment(path, qi);
+    auto [pattern_seg, pattern_next] = next_segment(pattern, pattern_pos);
+    auto [path_seg, path_next] = next_segment(path, path_pos);
 
-    if (p_seg.data() == nullptr || q_seg.data() == nullptr)
+    if (pattern_seg.data() == nullptr || path_seg.data() == nullptr)
       return false;
 
-    if (!p_seg.empty() && p_seg.front() == ':')
+    if (!pattern_seg.empty() && pattern_seg.front() == ':')
     {
-      if (q_seg.empty() || p_seg.size() < 2)
+      if (path_seg.empty() || pattern_seg.size() < 2)
         return false;
 
-      out_params.emplace(std::string(p_seg.substr(1)), http::HttpParser::url_decode(q_seg));
+      out_params.emplace(std::string(pattern_seg.substr(1)), http::HttpParser::url_decode(path_seg));
     }
-    else if (p_seg != q_seg)
+    else if (pattern_seg != path_seg)
     {
       return false;
     }
 
-    if (p_next == std::string_view::npos && q_next == std::string_view::npos)
+    if (pattern_next == std::string_view::npos && path_next == std::string_view::npos)
       return true;
-    if ((p_next == std::string_view::npos) != (q_next == std::string_view::npos))
+    if ((pattern_next == std::string_view::npos) != (path_next == std::string_view::npos))
       return false;
 
-    pi = p_next;
-    qi = q_next;
+    pattern_pos = pattern_next;
+    path_pos = path_next;
   }
 }
 
@@ -740,18 +739,18 @@ std::optional<Flow> FlowStore::parse_json(std::string_view body) noexcept
     f.id = "flow1";
 
   // Accept nested {"trigger": {"method": ..., "path": ...}} or flat method/path.
-  size_t trig_pos = body.find("\"trigger\"");
-  if (trig_pos != std::string_view::npos)
+  size_t trigger_key_pos = body.find("\"trigger\"");
+  if (trigger_key_pos != std::string_view::npos)
   {
-    size_t colon = body.find(':', trig_pos);
-    size_t os = 0;
-    size_t oe = 0;
+    size_t colon_pos = body.find(':', trigger_key_pos);
+    size_t obj_start = 0;
+    size_t obj_end = 0;
 
-    if (colon != std::string_view::npos && extract_balanced(body, colon + 1, os, oe))
+    if (colon_pos != std::string_view::npos && extract_balanced(body, colon_pos + 1, obj_start, obj_end))
     {
-      std::string_view trig = body.substr(os, oe - os);
-      extract_string_field(trig, "method", f.method);
-      extract_string_field(trig, "path", f.path);
+      std::string_view trigger_obj = body.substr(obj_start, obj_end - obj_start);
+      extract_string_field(trigger_obj, "method", f.method);
+      extract_string_field(trigger_obj, "path", f.path);
     }
   }
 
@@ -768,37 +767,37 @@ std::optional<Flow> FlowStore::parse_json(std::string_view body) noexcept
     return std::nullopt;
 
   // Parse the ordered "blocks": [...] array (capped at 32 blocks per flow).
-  size_t bpos = body.find("\"blocks\"");
-  if (bpos != std::string_view::npos)
+  size_t blocks_key_pos = body.find("\"blocks\"");
+  if (blocks_key_pos != std::string_view::npos)
   {
-    size_t colon = body.find(':', bpos);
-    size_t as = 0;
-    size_t ae = 0;
+    size_t colon_pos = body.find(':', blocks_key_pos);
+    size_t arr_start = 0;
+    size_t arr_end = 0;
 
-    if (colon != std::string_view::npos && extract_balanced(body, colon + 1, as, ae))
+    if (colon_pos != std::string_view::npos && extract_balanced(body, colon_pos + 1, arr_start, arr_end))
     {
-      std::string_view arr = body.substr(as, ae - as);
-      size_t i = 0;
+      std::string_view blocks_arr = body.substr(arr_start, arr_end - arr_start);
+      size_t pos = 0;
 
-      while (i < arr.size())
+      while (pos < blocks_arr.size())
       {
-        skip_ws(arr, i);
-        if (i >= arr.size())
+        skip_ws(blocks_arr, pos);
+        if (pos >= blocks_arr.size())
           break;
 
-        if (arr[i] == ',' || arr[i] != '{')
+        if (blocks_arr[pos] == ',' || blocks_arr[pos] != '{')
         {
-          ++i;
+          ++pos;
           continue;
         }
 
-        size_t os = 0;
-        size_t oe = 0;
-        if (!extract_balanced(arr, i, os, oe))
+        size_t obj_start = 0;
+        size_t obj_end = 0;
+        if (!extract_balanced(blocks_arr, pos, obj_start, obj_end))
           break;
 
-        f.blocks.push_back(parse_block_object(arr.substr(os, oe - os)));
-        i = oe;
+        f.blocks.push_back(parse_block_object(blocks_arr.substr(obj_start, obj_end - obj_start)));
+        pos = obj_end;
 
         if (f.blocks.size() > 32)
           break;
@@ -838,15 +837,15 @@ std::vector<Flow> FlowStore::parse_many(std::string_view body) noexcept
         continue;
       }
 
-      size_t os = 0;
-      size_t oe = 0;
-      if (!extract_balanced(body, i, os, oe))
+      size_t obj_start = 0;
+      size_t obj_end = 0;
+      if (!extract_balanced(body, i, obj_start, obj_end))
         break;
 
-      if (auto f = parse_json(body.substr(os, oe - os)))
-        out.push_back(std::move(*f));
+      if (auto flow = parse_json(body.substr(obj_start, obj_end - obj_start)))
+        out.push_back(std::move(*flow));
 
-      i = oe;
+      i = obj_end;
     }
 
     return out;

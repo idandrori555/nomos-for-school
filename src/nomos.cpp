@@ -218,45 +218,45 @@ bool App::match_route(std::string_view pattern, std::string_view path,
     return {seg, end};
   };
 
-  size_t pi = 0;
-  size_t qi = 0;
+  size_t pattern_pos = 0;
+  size_t path_pos = 0;
 
   while (true)
   {
-    bool p_end = (pi >= pattern.size());
-    bool q_end = (qi >= path.size());
+    bool pattern_done = (pattern_pos >= pattern.size());
+    bool path_done = (path_pos >= path.size());
 
-    if (p_end && q_end)
+    if (pattern_done && path_done)
       return true;
-    if (p_end != q_end)
+    if (pattern_done != path_done)
       return false;
 
-    auto [p_seg, p_next] = next_segment(pattern, pi);
-    auto [q_seg, q_next] = next_segment(path, qi);
+    auto [pattern_seg, pattern_next] = next_segment(pattern, pattern_pos);
+    auto [path_seg, path_next] = next_segment(path, path_pos);
 
-    if (p_seg.data() == nullptr || q_seg.data() == nullptr)
+    if (pattern_seg.data() == nullptr || path_seg.data() == nullptr)
       return false;
 
-    if (!p_seg.empty() && p_seg.front() == ':')
+    if (!pattern_seg.empty() && pattern_seg.front() == ':')
     {
       // ":name" matches any single non-empty segment (URL-decoded here since parse() only decodes query params).
-      if (q_seg.empty() || p_seg.size() < 2)
+      if (path_seg.empty() || pattern_seg.size() < 2)
         return false;
 
-      out_params.emplace(std::string(p_seg.substr(1)), http::HttpParser::url_decode(q_seg));
+      out_params.emplace(std::string(pattern_seg.substr(1)), http::HttpParser::url_decode(path_seg));
     }
-    else if (p_seg != q_seg)
+    else if (pattern_seg != path_seg)
     {
       return false;
     }
 
-    if (p_next == std::string_view::npos && q_next == std::string_view::npos)
+    if (pattern_next == std::string_view::npos && path_next == std::string_view::npos)
       return true;
-    if ((p_next == std::string_view::npos) != (q_next == std::string_view::npos))
+    if ((pattern_next == std::string_view::npos) != (path_next == std::string_view::npos))
       return false;
 
-    pi = p_next;
-    qi = q_next;
+    pattern_pos = pattern_next;
+    path_pos = path_next;
   }
 }
 
