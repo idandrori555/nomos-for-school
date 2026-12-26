@@ -205,6 +205,8 @@ ctest --test-dir build --output-on-failure
 │       ├── builder.html     # Self-contained builder UI (inline JS)
 │       ├── builder.js       # Separate legacy/alternate script
 │       └── builder.css      # Styles for builder.js
+├── scripts/
+│   └── gen_cert.sh          # Generates local self-signed TLS certs for HTTPS
 ├── data/
 │   ├── flows.json           # Persisted visual flows
 │   └── kv.json              # Persisted KV & counter state

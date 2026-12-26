@@ -98,6 +98,9 @@ nomos-for-school/
 │   ├── test_http.cpp           # Parser valid/invalid cases
 │   └── test_thread_pool.cpp    # Pool execution + destructor lifecycle
 │
+├── scripts/
+│   └── gen_cert.sh             # Helper script to generate self-signed TLS certs
+│
 ├── data/
 │   ├── flows.json              # Persisted visual flows
 │   └── kv.json                 # Persisted key/value + counter state
@@ -433,12 +436,10 @@ are silently skipped. Malformed/obsolete folding is not supported.
   trims spaces around key/value, URL-decodes values, stores in `Request::cookies`.
 - Returns a fully-populated `Request`.
 
-### 8.4 `url_decode` (lines 179–221)
+### 8.4 `url_decode`
 
 - `'+' -> ' '`, `%XX` hex decoding (upper/lowercase hex accepted), otherwise copies
-  bytes. A stray `%` at the end is copied literally. Note the outer condition
-  `i + 2 < encoded.size() + 1` is awkward but the inner guard `i + 2 < encoded.size()`
-  prevents out-of-range reads.
+  bytes. A stray `%` at the end is copied literally.
 
 ### 8.5 Request accessors (lines 244–283)
 
@@ -610,7 +611,7 @@ This is why `FlowStore::parse_json` "never throws" and is resilient to unknown f
   512 entries.
 - `get(key, fallback)`, `set(key, value)` (key ≤ 128, value ≤ 8192), then `persist()`.
 - `incr(name, step)` — reads `counter.<name>`, parses it, adds `step`, clamps to
-  `[-999999999, 999999999]`, stores and persists. (`(void)cur;` is a leftover.)
+  `[-999999999, 999999999]`, stores and persists.
 - `persist()` — snapshots under lock, serializes flat JSON, tries
   `data/kv.json`, then `../data/kv.json`, then `kv.json`.
 
@@ -851,8 +852,7 @@ Does not test routing, sockets, response building, flows, KV, or TLS.
   lock (not nested), and `persist` re-locks after mutation. `incr` is atomic with respect
   to other KvStore operations.
 - **`random` block RNG:** static `std::mt19937` guarded by a static mutex.
-- **`std::gmtime`** in the `time` block is not thread-safe in general; the code comment
-  acknowledges this is "thread-safe-ish for the demo".
+- **`time` block:** uses thread-safe `gmtime_r` (POSIX) / `gmtime_s` (Windows).
 
 ---
 
