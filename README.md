@@ -99,12 +99,12 @@ int main()
 | Static file serving with MIME detection | ✅ |
 | Thread pool (`std::jthread`, 10 workers in `App`) | ✅ |
 | Cross-platform socket layer (Linux + Windows Winsock) | ✅ |
+| Optional HTTPS / TLS via OpenSSL (`NOMOS_ENABLE_TLS`, `app.listen_https`) | ✅ |
 | Visual Flow Builder (`/builder`) & runtime Flow engine (`nomos::flow`) | ✅ |
 | Persistent JSON storage for flows & KV/counters (`data/flows.json`, `data/kv.json`) | ✅ |
 | Linux CI pipeline (GitHub Actions) | ✅ |
 | General request JSON body parsing | ❌ Not yet |
 | Chunked transfer encoding & HTTP keep-alive | ❌ Not yet |
-| HTTPS / TLS | ❌ Not yet |
 | Windows CI workflow | ❌ Not yet |
 
 ---
@@ -113,7 +113,7 @@ int main()
 
 - **Compiler:** GCC 14+, Clang 18+, or MSVC 2022+ (C++23 required)
 - **CMake:** 3.25+
-- **Dependencies:** None at runtime for the core library (Catch2 v3.4.0 is fetched automatically for tests; note that the `/builder` HTML page loads Tailwind CSS and Google Fonts from CDNs)
+- **Dependencies:** None at runtime for the core library. Catch2 v3.4.0 is fetched automatically for tests. Optional HTTPS/TLS support requires OpenSSL (`libssl-dev` on Debian/Ubuntu) when configuring with `-DNOMOS_ENABLE_TLS=ON`. Note that the `/builder` HTML page loads Tailwind CSS and Google Fonts from CDNs.
 
 ---
 
@@ -125,8 +125,12 @@ int main()
 git clone https://github.com/idandrori555/Nomos.git
 cd Nomos
 
-# Release build
+# Release build (HTTP only, zero core dependencies)
 cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+
+# Enable HTTPS / TLS support (requires OpenSSL)
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DNOMOS_ENABLE_TLS=ON
 cmake --build build
 
 # Debug build (for development)
@@ -139,6 +143,19 @@ cmake --build build_debug
 ```bash
 ./build/nomos_example
 ```
+
+To run the example server over **HTTPS**, build with `-DNOMOS_ENABLE_TLS=ON` and set both `NOMOS_TLS_CERT` and `NOMOS_TLS_KEY`:
+
+```bash
+# Generate a self-signed certificate for local testing
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout key.pem -out cert.pem -days 1 \
+  -subj "/CN=localhost"
+
+NOMOS_TLS_CERT=cert.pem NOMOS_TLS_KEY=key.pem ./build/nomos_example
+```
+
+> Browsers will show a certificate warning for self-signed certs—this is expected for local testing. Use `curl -k https://localhost:1234/` or [mkcert](https://github.com/FiloSottile/mkcert) for a locally trusted certificate.
 
 Endpoints available in the example server:
 - `http://localhost:1234/` — Welcome page linking to the builder
@@ -217,7 +234,8 @@ ctest --test-dir build --output-on-failure
 | `use(middleware)` | Register global middleware `(req, res, next)` |
 | `use(prefix, middleware)` | Register path-prefix middleware |
 | `setFallback(handler)` | Register a fallback handler for unmatched routes (set before `listen()`) |
-| `listen(port, callback)` | Start the blocking accept loop (invokes `callback(port)` once bound) |
+| `listen(port, callback)` | Start the blocking HTTP accept loop (invokes `callback(port)` once bound) |
+| `listen_https(port, cert_file, key_file, callback)` | Start the blocking HTTPS/TLS accept loop (requires `-DNOMOS_ENABLE_TLS=ON`) |
 
 Exact route matches always take precedence over `:param` routes. Handlers can take either `(const Request&, Response&)` or `(const Request&, Response&, NomosNextFunction)`.
 
@@ -267,8 +285,9 @@ Fluent builder passed to handlers:
 - Middleware does not short-circuit route execution if it sends a response without calling `next()`.
 - `Response::file()` does not enforce path-traversal restrictions—validate untrusted paths before passing them in.
 - `Response::header()` matches header names case-sensitively (unlike `Request::get_header()`).
-- `App::listen()` runs an infinite loop with no shutdown API and returns silently if socket setup fails.
-- See [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) for a full architecture walkthrough and additional technical notes (including a flagged bug in `FlowExecutor::sha256_hex`).
+- `Response::get_status_line()` only maps `200`, `201`, `204`, `301`, `302`, `400`, `404`, and `500`—other status codes (such as `401` from the `auth` flow block) fall back to `HTTP/1.1 500 Internal Server Error`.
+- `App::listen()` / `App::listen_https()` run an infinite loop with no shutdown API and return silently if socket or TLS setup fails.
+- See [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) for a full architecture walkthrough and additional technical notes.
 
 ---
 
@@ -284,14 +303,15 @@ Contributions are welcome!
 
 ## Roadmap
 
+- [x] Optional HTTPS / TLS support (`NOMOS_ENABLE_TLS`, OpenSSL)
 - [ ] General JSON request body parsing
 - [ ] Chunked transfer encoding & HTTP keep-alive
-- [ ] HTTPS / TLS support
+- [ ] Additional HTTP status lines (`401`, `403`, `405`, `429`, etc.)
 - [ ] Middleware short-circuiting & response-sent guard
 - [ ] Path-traversal protection in `Response::file()`
 - [ ] Graceful shutdown & error reporting from `App::listen()`
 - [ ] Windows CI workflow
-- [ ] Expanded unit tests (headers/query/cookies, routing, responses, flows, SHA-256)
+- [ ] Expanded unit tests (headers/query/cookies, routing, responses, flows, SHA-256, TLS)
 
 ---
 

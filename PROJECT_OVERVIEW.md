@@ -1,8 +1,8 @@
 # Nomos — Complete Project Deep-Dive
 
 > An in-depth, file-by-file walkthrough of the **Nomos** C++23 web framework and its
-> visual backend builder. This document is a read-only analysis of the source that
-> exists in the repository at the time of writing. No code was compiled or executed.
+> visual backend builder. This document reflects the current repository state,
+> including optional OpenSSL-backed HTTPS/TLS support.
 
 ---
 
@@ -16,6 +16,7 @@ Nomos is an **ultra-lightweight HTTP web framework for C++23** whose stated goal
 - Thread-pool-based concurrency (one worker per accepted connection).
 - A fluent `Response` builder (`status`, `header`, `body`, `json`, `file`, `redirect`).
 - A hand-written HTTP/1.1 parser and a raw BSD/Winsock socket layer.
+- Optional **HTTPS/TLS** support via OpenSSL (`NOMOS_ENABLE_TLS` + `app.listen_https`).
 - A **visual Flow Builder** web UI that compiles drag-and-drop blocks into routes that
   are executed at runtime by a C++ "flow engine" (no recompilation required).
 - A tiny hand-written JSON parser, a persistent key/value store, and an inline SHA-256
@@ -24,7 +25,9 @@ Nomos is an **ultra-lightweight HTTP web framework for C++23** whose stated goal
 - **Language:** C++23 (`std::expected`, `std::format`, `std::jthread`, `std::stop_token`).
 - **License:** MIT (Copyright 2026 Idan Drori).
 - **Platforms:** Linux and Windows (Winsock).
-- **Dependencies:** none at runtime; Catch2 v3.4.0 is fetched for tests.
+- **Dependencies:** none at runtime for the default HTTP-only build; OpenSSL (`libssl` /
+  `libcrypto`) is required only when `-DNOMOS_ENABLE_TLS=ON`; Catch2 v3.4.0 is fetched
+  for tests.
 - **Author / repo:** Idan Drori (`idandrori555/Nomos`).
 
 ---
@@ -35,22 +38,21 @@ Nomos is an **ultra-lightweight HTTP web framework for C++23** whose stated goal
 |------|----------------|-------|
 | HTTP parsing | Hand-written in `src/http.cpp` | Start line, headers, query, cookies, URL-decode |
 | Socket server | Raw sockets in `src/socket.cpp` | `socket`/`bind`/`listen`/`accept`; blocking |
+| HTTPS / TLS | Optional OpenSSL in `src/socket.cpp` | Gated by `NOMOS_ENABLE_TLS`; opaque `void *` handles |
 | Concurrency | `std::jthread` pool in `src/thread_pool.cpp` | Fixed size (10) used by `App` |
 | Routing | `App` in `include/nomos.hpp` + `src/nomos.cpp` | Static + `:param` routes, `ALL`, fallback |
 | Middleware | `App::use` | Global and prefix-scoped, recursive dispatch |
-| Response | `Response` in `src/http.cpp` | Fluent builder; whole-body writes |
+| Response | `Response` in `src/http.cpp` | Fluent builder; whole-body writes; optional `m_ssl` |
 | Static files | `Response::file` | Reads whole file into memory; MIME by extension |
 | Visual builder | `flow/` engine + `examples/public/*` | JSON-defined flows executed at runtime |
 | Persistence | `data/flows.json`, `data/kv.json` | Hand-rolled JSON; no external deps |
-| Crypto | Inline SHA-256 in `src/flow.cpp` | Used by the `hash` flow block |
+| Crypto | Inline SHA-256 in `src/flow.cpp` | Used by the `hash` flow block (64-char hex output) |
 | Tests | Catch2 (`tests/`) | Parser + thread pool only |
-| CI | GitHub Actions | Ubuntu + g++-14 |
+| CI | GitHub Actions | Ubuntu + g++-14 (default HTTP build) |
 
-**Important discrepancy:** the `README.md` feature table/roadmap marks route parameters,
-request header/cookie/query accessors, and dynamic routes as "planned", but the actual
-source **already implements** all of these (see `Request::query`, `params`, `cookies`,
-`App::match_route`, `HttpParser`). `TASKS.txt` likewise lists items that are already
-done. The README is stale relative to the code.
+`README.md` has been updated to match the current codebase. `TASKS.txt` still contains
+older TODO notes for features that are already implemented (`Request` accessors and
+`:param` routes).
 
 ---
 
@@ -124,6 +126,9 @@ and `.cache/` as generated, non-authoritative data.
   with `STANDARD_REQUIRED ON` and `EXTENSIONS OFF`.
 - **Static library `nomos`** from the five `src/*.cpp` files.
 - Public include dir: `include/` (via generator expression `BUILD_INTERFACE`).
+- **Optional TLS (`NOMOS_ENABLE_TLS`, default `OFF`):** when `ON`, runs
+  `find_package(OpenSSL REQUIRED)`, links `OpenSSL::SSL` and `OpenSSL::Crypto` privately
+  into `nomos`, and defines `NOMOS_ENABLE_TLS` as a `PUBLIC` compile definition.
 - **Windows:** links `ws2_32` when `WIN32`.
 - **Executable `nomos_example`** from `examples/main.cpp`, linked to `nomos`.
 - **Tests:** `enable_testing()`, `FetchContent` pulls Catch2 `v3.4.0`
@@ -144,8 +149,8 @@ or `ctest --test-dir build`.
 
 ```
                     +--------------------------------------------------+
-   HTTP client ---> |  SocketEngine::listen(port) -> accept loop       |
-                    |      (src/nomos.cpp App::listen)                 |
+   HTTP/HTTPS  ---> |  SocketEngine::[init_tls ->] listen(port)        |
+     client         |      accept loop (src/nomos.cpp listen_impl)     |
                     +-----------------------+--------------------------+
                                             | accept_connection()
                                             v
@@ -156,20 +161,21 @@ or `ctest --test-dir build`.
                                             v
    +-------------------------------------------------------------------------------+
    | Per connection:                                                               |
-   |   SocketEngine::read_request(fd)      -> raw bytes (<= 1 MiB)                 |
+   |   [if TLS] SocketEngine::accept_tls(ssl_ctx, fd) -> SSL* (per-worker handshake)|
+   |   SocketEngine::read_request(fd, ssl) -> raw bytes (<= 1 MiB)                 |
    |   HttpParser::parse(raw)              -> Request{method,path,version,body,    |
    |                                                   headers,query,cookies}      |
-   |   Response res{fd}                    -> default headers (Server/CT/close)    |
+   |   Response res{fd, ssl}               -> default headers (Server/CT/close)    |
    |   App::execute_all_middleware(req,res)-> global + prefix-scoped middleware     |
    |   App::find_handlers(method,req)      -> exact match, then :param patterns     |
    |       -> run_chain(handlers)          -> recursive next() dispatch            |
    |   if none: find_handlers("ALL", req)  -> catch-all                            |
    |   if none: m_fallback (flow engine)   -> FlowStore::find_match + execute      |
    |   else: 404 "Not Found!"                                                       |
-   |   SocketEngine::close_connection(fd)                                          |
+   |   SocketEngine::close_connection(fd, ssl)                                     |
    +-------------------------------------------------------------------------------+
                                             |
-                        Response::send() -> SocketEngine::send_response(fd, bytes)
+                    Response::send() -> SocketEngine::send_response(fd, bytes, ssl)
 ```
 
 Key properties of the model:
@@ -227,7 +233,9 @@ A plain data object with public fields:
 
 ### 6.4 `include/response.hpp`
 
-`Response` holds `m_client_fd`, `m_status` (default 200), `m_body`, `m_headers`.
+`Response` holds `m_client_fd`, `m_ssl` (opaque `SSL*`, defaults to `nullptr`), `m_status`
+(default 200), `m_body`, `m_headers`. Constructor is
+`Response(types::socket_t client_fd, void *ssl = nullptr) noexcept`.
 
 Public fluent API:
 
@@ -255,17 +263,29 @@ Public fluent API:
 ### 6.6 `include/socket.hpp`
 
 ```cpp
-enum class SocketError { CreateFailed, BindFailed, ListenFailed };
+enum class SocketError { CreateFailed, BindFailed, ListenFailed, TlsInitFailed };
 
 struct SocketEngine {
   socket_t server_fd{consts::INVALID_SOCKET};
+  void *ssl_ctx{nullptr}; // opaque SSL_CTX* when NOMOS_ENABLE_TLS is enabled
+
+  SocketEngine() noexcept = default;
+  ~SocketEngine() noexcept;
+  SocketEngine(const SocketEngine &) = delete;
+  SocketEngine &operator=(const SocketEngine &) = delete;
+
+  std::expected<void, SocketError> init_tls(std::string_view cert_file, std::string_view key_file) noexcept;
   std::expected<void, SocketError> listen(port_t port) noexcept;
   socket_t accept_connection() noexcept;
-  static std::string read_request(socket_t client_fd);
-  static void send_response(socket_t client_fd, std::string_view response);
-  static void close_connection(socket_t fd);
+  static void *accept_tls(void *ssl_ctx, socket_t client_fd) noexcept;
+  static std::string read_request(socket_t client_fd, void *ssl = nullptr);
+  static void send_response(socket_t client_fd, std::string_view response, void *ssl = nullptr);
+  static void close_connection(socket_t fd, void *ssl = nullptr);
 };
 ```
+
+OpenSSL headers are **never** included in public headers—only inside `src/socket.cpp`
+under `#ifdef NOMOS_ENABLE_TLS`.
 
 ### 6.7 `include/thread_pool.hpp`
 
@@ -288,7 +308,10 @@ private:
 
 Public surface:
 
-- `listen(port_t, NomosListenCallback = nullptr)`.
+- `listen(port_t, NomosListenCallback = nullptr)` — plain HTTP accept loop.
+- `listen_https(port_t, std::string_view cert_file, std::string_view key_file,
+  NomosListenCallback = nullptr)` — HTTPS/TLS accept loop (requires
+  `-DNOMOS_ENABLE_TLS=ON`).
 - `use(NomosMiddleware)` — global middleware.
 - `use(std::string_view prefix, NomosMiddleware)` — prefix-scoped middleware.
 - `setFallback(NomosRouteHandler)` — dynamic-flow fallback (set before `listen`).
@@ -302,7 +325,7 @@ Public surface:
   - 3-arg handlers are stored directly.
   - 2-arg handlers are wrapped in a 3-arg lambda that runs the handler then calls
     `next()` (auto-continue), and guards `if (next) next();`.
-- Private: `add_route`, `execute_all_middleware`, `match_route` (static).
+- Private: `add_route`, `execute_all_middleware`, `listen_impl`, `match_route` (static).
 
 ### 6.9 `include/flow.hpp` — the visual backend engine
 
@@ -324,30 +347,38 @@ Public surface:
 
 ## 7. Request lifecycle in detail
 
-### 7.1 Accept loop (`src/nomos.cpp:7-122`)
+### 7.1 Accept loop (`src/nomos.cpp`)
+
+`App::listen` and `App::listen_https` both delegate to `App::listen_impl`:
 
 1. Construct a local `SocketEngine engine`.
-2. `engine.listen(port)`; if it fails (returns `std::unexpected`), `listen` silently
+2. If `use_tls` is true, call `engine.init_tls(cert_file, key_file)`; on failure,
+   `listen_impl` silently returns.
+3. `engine.listen(port)`; if it fails (returns `std::unexpected`), `listen_impl` silently
    returns (no error surfaced to the caller).
-3. Invoke the listen callback with `port`.
-4. Define `run_chain` — a recursive lambda that dispatches handlers in order. Each
+4. Invoke the listen callback with `port`.
+5. Capture `void *ssl_ctx = engine.ssl_ctx;` by value for worker tasks.
+6. Define `run_chain` — a recursive lambda that dispatches handlers in order. Each
    handler receives a `next` that calls the following handler. If a handler never
    calls `next`, the chain stops.
-5. Define `find_handlers` — looks up `m_routes[method]`; first tries an **exact path**
+7. Define `find_handlers` — looks up `m_routes[method]`; first tries an **exact path**
    match (clearing `req.params`); then iterates all registered patterns calling
    `match_route`, copying matched params into `req.params`. Returns `nullptr` if no
    match. Note this is O(number of routes in that method) for the parameter pass.
-6. Infinite loop: `accept_connection()`; skip invalid sockets; enqueue a task capturing
-   `this`, `client_fd`, `run_chain`, `find_handlers` by copy.
-7. Task body:
-   - `read_request(client_fd)`.
-   - `Response res{client_fd}`.
+8. Infinite loop: `accept_connection()`; skip invalid sockets; enqueue a task capturing
+   `this`, `client_fd`, `ssl_ctx`, `use_tls`, `run_chain`, `find_handlers` by copy.
+9. Task body:
+   - If `use_tls`, call `SocketEngine::accept_tls(ssl_ctx, client_fd)` **on the worker
+     thread** (so a slow client handshake cannot block the accept loop); on failure,
+     close `client_fd` and return.
+   - `read_request(client_fd, ssl)`.
+   - `Response res{client_fd, ssl}`.
    - `HttpParser::parse(raw)`; on failure: `400 Bad Request!` + close.
    - `execute_all_middleware(req, res)`.
    - Try specific method route; `route_found = true` if handlers exist.
    - If not found, try the `"ALL"` pseudo-method.
    - If still not found: use `m_fallback` if set, else `404 Not Found!`.
-   - `close_connection(client_fd)`.
+   - `close_connection(client_fd, ssl)`.
 
 ### 7.2 Route pattern matching (`App::match_route`, `src/nomos.cpp:134-187`)
 
@@ -491,14 +522,17 @@ no chunked encoding, and no automatic `Date` header.
 
 Blocking `accept`, discards client address. Returns the socket.
 
-### 10.3 `read_request` (lines 70–123)
+### 10.3 `read_request(client_fd, ssl)`
 
 - Reads into a `std::array<char, 4096>` (uses `size-1 = 4095` per read).
+- Uses `SSL_read` when `ssl != nullptr` (and `NOMOS_ENABLE_TLS` is defined), otherwise
+  `recv` (Windows) / `read` (POSIX).
 - Total cap `1 << 20` (1 MiB).
 - Loop logic:
   - Break on `<= 0` (closed/error).
   - Append bytes.
-  - **Short read -> break** (assumes no more data ready).
+  - **Short read -> break**, except for TLS where `SSL_pending(ssl) > 0` is checked first
+    so buffered decrypted bytes in OpenSSL are drained completely.
   - On a full chunk, if headers (`\r\n\r\n`) are present, scan for `Content-Length:`
     or `content-length:` (only these two casings), parse it defensively, and break once
     the body has reached that length.
@@ -506,14 +540,25 @@ Blocking `accept`, discards client address. Returns the socket.
   recognized `Content-Length` to stop; header-name casing variants beyond the two
   handled could cause extra blocking reads. No read timeout is set.
 
-### 10.4 `send_response` (lines 126–141)
+### 10.4 `send_response(client_fd, response, ssl)`
 
-Loops `write`/`send` until all bytes are sent or an error occurs. On Windows uses
-`int` and `send`; on POSIX `ssize_t` and `write`.
+Loops `SSL_write` (when `ssl != nullptr`) or `write`/`send` until all bytes are sent or
+an error occurs.
 
-### 10.5 `close_connection` (lines 144–154)
+### 10.5 `close_connection(fd, ssl)`
 
-`closesocket` on Windows, `close` on POSIX; ignores `INVALID_SOCKET`.
+When `ssl != nullptr` (with `NOMOS_ENABLE_TLS`), calls `SSL_shutdown` and `SSL_free`
+first. Then `closesocket` on Windows, `close` on POSIX; ignores `INVALID_SOCKET`.
+
+### 10.6 `init_tls` / `accept_tls` / `~SocketEngine`
+
+- `init_tls(cert_file, key_file)` creates an `SSL_CTX*` with `TLS_server_method()`,
+  loads the PEM certificate chain and private key, verifies they match via
+  `SSL_CTX_check_private_key`, and stores it in `ssl_ctx`. Returns
+  `std::unexpected(SocketError::TlsInitFailed)` on failure (or when TLS is compiled out).
+- `accept_tls(ssl_ctx, client_fd)` creates a per-connection `SSL*`, attaches `client_fd`
+  via `SSL_set_fd`, runs `SSL_accept`, and returns `nullptr` on failure (freeing `SSL*`).
+- `~SocketEngine()` frees `ssl_ctx` with `SSL_CTX_free` if non-null.
 
 ---
 
@@ -662,24 +707,16 @@ A compact FIPS-180 SHA-256:
 - Message padding (`0x80`, zero pad to 56 mod 64, 64-bit big-endian length).
 - Eight working words initialized to the SHA-256 IV.
 - Per-block message schedule and compression (`rotr`, `ch`, `maj`, `Σ0`, `Σ1`).
-- Hex output loop (lines 765–773):
+- Hex output loop (lines 765–772):
 
   ```cpp
   for (unsigned v : h)
-    for (int i = 7; i >= 0; --i) {
-      out.push_back(HEX[(v >> (i * 4 + 4)) & 0xF]);
+    for (int i = 7; i >= 0; --i)
       out.push_back(HEX[(v >> (i * 4)) & 0xF]);
-    }
   ```
 
-  **Observation (potential bug):** this emits two nibbles per iteration for `i = 7..0`,
-  i.e. 16 hex chars per 32-bit word and 128 chars total, rather than the expected
-  64. The high-nibble shift `i*4+4` becomes `32` at `i == 7`, which is out of range for a
-  32-bit `unsigned` (undefined behavior), and the remaining iterations duplicate
-  nibbles. The correct form for 8 digits/word is either one char per `i` with shift
-  `i*4`, or two chars per `i` with `i = 3..0`. This should be verified with a known
-  SHA-256 test vector; as written it likely produces a malformed digest. (Analysis only;
-  not compiled/run.)
+  Emits exactly 8 hex characters per 32-bit word (64 lowercase hex characters total).
+  *(The earlier duplicate-nibble / shift-by-32 bug has been fixed.)*
 
 ---
 
@@ -701,7 +738,11 @@ Startup:
      `{"ok":true,"id":"..."}` (400 on bad JSON).
 5. `app.setFallback(...)` — when no static route matches: `g_flows.find_match(...)`;
    execute the flow, or 404 with a hint to visit `/builder`.
-6. `app.listen(1234, callback)` — logs the server and builder URLs.
+6. Checks `NOMOS_TLS_CERT` and `NOMOS_TLS_KEY` environment variables:
+   - If both are set and non-empty: calls `app.listen_https(1234, tls_cert, tls_key, callback)`
+     and logs `https://localhost:1234` URLs.
+   - If neither is set: calls `app.listen(1234, callback)` (plain HTTP).
+   - If only one is set: logs a warning to `stderr` and falls back to plain HTTP.
 
 `serve_public` (lines 10–29) probes a list of relative paths
 (`public/<f>`, `examples/public/<f>`, `../examples/public/<f>`,
@@ -866,42 +907,42 @@ Does not test routing, sockets, response building, flows, KV, or SHA-256.
 
 ---
 
-## 21. Notable quirks, risks, and probable bugs
+## 21. Notable quirks, risks, and known limitations
 
-These are observations from static reading (nothing was executed):
-
-1. **SHA-256 hex encoding (likely bug).** The output loop appears to emit 16 chars per
-   32-bit word (128 total) and shifts by 32 at `i == 7`. Expected output is 64 chars.
-   Verify against known vectors. (`src/flow.cpp:765-773`)
-2. **No path-traversal defense in `Response::file`.** The builder warns about `..`, but
+1. **No path-traversal defense in `Response::file`.** The builder warns about `..`, but
    the C++ server will serve any path passed to `file()` relative to CWD.
-   (`src/http.cpp:416-434`)
+   (`src/http.cpp:428-446`)
+2. **Missing HTTP status lines in `Response::get_status_line`.** Only
+   `200/201/204/301/302/400/404/500` are mapped; any other code (including `401` sent by
+   the `auth` flow block in `src/flow.cpp:894`) currently serializes as
+   `HTTP/1.1 500 Internal Server Error`. (`src/http.cpp:303-334`)
 3. **Middleware cannot truly short-circuit routing.** Even if middleware sends a
    response and skips `next`, the route handler still runs; a second `send()` writes
-   again to the socket. (`src/nomos.cpp:85` onward)
+   again to the socket. (`src/nomos.cpp`)
 4. **Fixed 10-worker pool + blocking I/O + no read timeout** -> easy resource
-   exhaustion by slow clients. (`include/nomos.hpp:96`, `src/socket.cpp:70`)
-5. **`App::listen` has no shutdown/stop mechanism** and is an infinite loop; a failed
-   `engine.listen` returns silently to the caller. (`src/nomos.cpp:7-13`)
+   exhaustion by slow clients. (`include/nomos.hpp:96`, `src/socket.cpp`)
+5. **`App::listen` / `App::listen_https` have no shutdown/stop mechanism** and run an
+   infinite loop; a failed `init_tls` or `engine.listen` returns silently to the caller.
+   (`src/nomos.cpp`)
 6. **Parameterized route precedence is non-deterministic** across different patterns
-   because `m_routes` inner map is `unordered_map`. (`src/nomos.cpp:53-62`)
+   because `m_routes` inner map is `unordered_map`. (`src/nomos.cpp`)
 7. **`Response::header` update is case-sensitive**, while request header lookup is
    case-insensitive; setting `content-type` won't replace the default `Content-Type`.
-   (`src/http.cpp:384-401`)
+   (`src/http.cpp`)
 8. **`Content-Length` scanning only recognizes two casings** in `read_request`
    (`Content-Length:` / `content-length:`), and relies on short reads to terminate.
-   (`src/socket.cpp:102-118`)
+   (`src/socket.cpp`)
 9. **Duplicate route-matching logic** exists in `App::match_route` and
    `FlowStore::match_route`; they must be kept in sync manually.
 10. **Two divergent frontends** (`builder.html` inline JS vs `builder.js`+`builder.css`),
     with different styling systems and minor behavioral differences.
-11. **Runtime CDN dependency** in `builder.html` (Tailwind + Google Fonts) contradicts
-    the "no dependencies" marketing.
-12. **Stale documentation:** README/TASKS mark already-implemented features as planned.
-13. **Response has no "already sent" guard**; handlers that forget `send()` produce an
+11. **Runtime CDN dependency** in `builder.html` (Tailwind + Google Fonts).
+12. **Response has no "already sent" guard**; handlers that forget `send()` produce an
     empty response (connection just closes).
-14. **HEAD is not special-cased**; a HEAD route can emit a body.
-15. **`build/` and `.cache/clangd` reference source files that no longer exist** —
+13. **HEAD is not special-cased**; a HEAD route can emit a body.
+14. **TLS tests are manual only:** `nomos_tests` does not yet include automated HTTPS
+    or OpenSSL handshake tests (verified via self-signed cert + `curl -k`).
+15. **`build/` and `.cache/clangd` may reference source files that no longer exist** —
     leftover from an earlier architecture; not used by the current build.
 
 ---
@@ -915,7 +956,8 @@ These are observations from static reading (nothing was executed):
 | `use(middleware)` | Global middleware |
 | `use(prefix, middleware)` | Prefix-scoped middleware |
 | `setFallback(handler)` | Fallback for unmatched paths |
-| `listen(port, callback=nullptr)` | Start blocking accept loop |
+| `listen(port, callback=nullptr)` | Start blocking HTTP accept loop |
+| `listen_https(port, cert_file, key_file, callback=nullptr)` | Start blocking HTTPS/TLS accept loop (`NOMOS_ENABLE_TLS`) |
 
 ### `nomos::http::Request`
 | Member | Meaning |
@@ -959,5 +1001,4 @@ These are observations from static reading (nothing was executed):
 
 ---
 
-*End of document. This overview describes the repository's source as read; no build or
-execution was performed.*
+*End of document. Updated to reflect optional OpenSSL HTTPS/TLS support, `examples/main.cpp` env-var configuration, and the fixed `sha256_hex` implementation.*
