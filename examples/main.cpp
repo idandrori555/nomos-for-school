@@ -3,7 +3,6 @@
 #include "types.hpp"
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 
 namespace
@@ -63,19 +62,6 @@ int main()
   g_flows.load_default();
 
   App app;
-
-  // Simple logging middleware
-  // app.use([](const Request &req, auto &, auto next)
-  //         {
-  //           std::cout << "[" << req.method << "] " << req.path << std::endl;
-  //           next();
-  //         });
-
-  // app.use([](const auto &, auto &, auto next)
-  //         {
-  //           std::cout << "Second Middleware" << std::endl;
-  //           next();
-  //         });
 
   app.get("/", [](const auto &, Response &res)
           {

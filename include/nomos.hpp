@@ -1,7 +1,6 @@
 #pragma once
 
 #include "const.hpp"
-#include "http.hpp"
 #include "thread_pool.hpp"
 #include "types.hpp"
 #include <string_view>
