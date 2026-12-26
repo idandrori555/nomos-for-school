@@ -18,7 +18,7 @@ namespace nomos::flow
 
 struct FlowBlock
 {
-  // Chain (continue): "log" | "hash" | "auth" | "counter" | "kvSet" | "kvGet"
+  // Chain (continue): "log" | "auth" | "counter" | "kvSet" | "kvGet"
   //   | "delay" | "time" | "random" | "requireQuery" | "requireHeader"
   // Terminal (send + stop): "respond" | "json" | "file" | "redirect" | "echo"
   // "auth"/"requireQuery"/"requireHeader" continue on success, send 4xx and stop on failure.
@@ -72,7 +72,7 @@ class FlowExecutor
 {
 public:
   // Replaces {{params.name}}, {{query.x}}, {{method}}, {{path}}, {{body}},
-  // plus {{vars.name}} / {{hash}} / {{counter.name}} from earlier blocks.
+  // plus {{vars.name}} / {{counter.name}} from earlier blocks.
   static std::string render_template(std::string_view tmpl, const http::Request &req,
                                      const std::unordered_map<std::string, std::string> &params,
                                      const std::unordered_map<std::string, std::string> &vars = {}) noexcept;
@@ -82,9 +82,6 @@ public:
   // with 4xx when the check fails.
   static void execute(const Flow &flow, const http::Request &req, http::Response &res,
                       const std::unordered_map<std::string, std::string> &params) noexcept;
-
-  // SHA-256 hex of input (no deps, for the "hash" block + school crypto demo).
-  static std::string sha256_hex(std::string_view input) noexcept;
 };
 
 } // namespace nomos::flow

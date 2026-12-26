@@ -259,15 +259,6 @@
           <span class="text-[11px] text-cyan-400/70">static file · ends</span>
         </button>
 
-        <!-- Hash Block (Tier 2) -->
-        <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-violet-900/40 hover:border-violet-500/50 hover:bg-violet-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="hash" draggable="true">
-          <div class="flex items-center gap-2 w-full mb-1">
-            <span class="w-6 h-6 rounded-md bg-violet-950 text-violet-300 border border-violet-800/60 flex items-center justify-center text-xs font-mono font-bold">#</span>
-            <span class="font-bold text-xs text-violet-300 group-hover:text-violet-200">hash</span>
-          </div>
-          <span class="text-[11px] text-violet-400/70">SHA-256 · chain</span>
-        </button>
-
         <!-- Auth Block (Tier 2) -->
         <button class="pal-item group flex flex-col items-start p-2.5 rounded-xl bg-surface-850/80 border border-rose-900/40 hover:border-rose-500/50 hover:bg-rose-950/20 transition active:scale-[0.98] cursor-grab text-left shadow-sm" data-type="auth" draggable="true">
           <div class="flex items-center gap-2 w-full mb-1">
@@ -368,7 +359,6 @@
       <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{query.q}}</code> -->
       <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{method}}</code> -->
       <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-indigo-300 border border-surface-700">{{path}}</code> -->
-      <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-violet-300 border border-surface-700">{{hash}}</code> -->
       <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-violet-300 border border-surface-700">{{vars.key}}</code> -->
       <!--     <code class="px-1.5 py-0.5 rounded bg-surface-800 text-emerald-300 border border-surface-700">{{counter.visits}}</code> -->
       <!--   </div> -->
@@ -498,7 +488,6 @@ function defaults(type) {
   if (type === 'respond') return { status: '200', body: 'Hello {{params.name}}!' };
   if (type === 'json') return { json: '{"hello":"{{params.name}}"}' };
   if (type === 'file') return { path: 'public/index.html' };
-  if (type === 'hash') return { text: '{{query.pass}}', as: 'hash' };
   if (type === 'auth') return { token: 'secret123', header: 'X-Auth-Token' };
   if (type === 'counter') return { name: 'visits', step: '1' };
   if (type === 'kvSet') return { key: 'greeting', value: 'Hello {{params.name}}!' };
@@ -519,7 +508,6 @@ function summary(b) {
   if (b.type === 'respond') return `${b.props.status || 200} · ${String(b.props.body || '').slice(0, 90)}`;
   if (b.type === 'json') return String(b.props.json || '').slice(0, 120);
   if (b.type === 'file') return String(b.props.path || '');
-  if (b.type === 'hash') return `sha256(${(b.props.text || '').slice(0, 40)}) → {{${b.props.as || 'hash'}}}`;
   if (b.type === 'auth') return `require ${b.props.header || 'X-Auth-Token'} == ${(b.props.token || '').slice(0, 24)}`;
   if (b.type === 'counter') return `${b.props.name || 'visits'} += ${b.props.step || '1'}`;
   if (b.type === 'kvSet') return `${b.props.key || '?'} = ${String(b.props.value || '').slice(0, 50)}`;
@@ -589,8 +577,6 @@ function getThemeByBlockType(type, isSelected) {
       return base + "bg-surface-850/90 border-amber-900/40 hover:border-amber-500/40";
     case 'file':
       return base + "bg-surface-850/90 border-cyan-900/40 hover:border-cyan-500/40";
-    case 'hash':
-      return base + "bg-surface-850/90 border-violet-900/50 hover:border-violet-500/50";
     case 'auth':
       return base + "bg-surface-850/90 border-rose-900/50 hover:border-rose-500/50";
     case 'counter':
@@ -637,7 +623,6 @@ function render() {
       respond: '<span class="text-emerald-400 font-mono text-[10px] bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-800/60">respond</span>',
       json: '<span class="text-amber-400 font-mono text-[10px] bg-amber-950 px-1.5 py-0.5 rounded border border-amber-800/60">json</span>',
       file: '<span class="text-cyan-400 font-mono text-[10px] bg-cyan-950 px-1.5 py-0.5 rounded border border-cyan-800/60">file</span>',
-      hash: '<span class="text-violet-300 font-mono text-[10px] bg-violet-950 px-1.5 py-0.5 rounded border border-violet-800/60">hash</span>',
       auth: '<span class="text-rose-300 font-mono text-[10px] bg-rose-950 px-1.5 py-0.5 rounded border border-rose-800/60">auth</span>',
       counter: '<span class="text-emerald-300 font-mono text-[10px] bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-800/60">counter</span>',
       kvSet: '<span class="text-slate-300 font-mono text-[10px] bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">kv-set</span>',
@@ -758,9 +743,6 @@ function renderInspector() {
   if (b.type === 'file') {
     html += `<label>Static File Path (inside public/)</label><input id="f_path" spellcheck="false" value="${esc(b.props.path || '')}">`;
   }
-  if (b.type === 'hash') {
-    html += `<label>SHA-256 input ({{..}} allowed)</label><textarea id="f_text" spellcheck="false" placeholder="{{query.pass}}">${esc(b.props.text || '')}</textarea><label>Store hex as</label><input id="f_as" spellcheck="false" value="${esc(b.props.as || 'hash')}"><div class="text-[11px] text-slate-400 py-1 font-mono">use via {{${esc(b.props.as || 'hash')}}} later</div>`;
-  }
   if (b.type === 'auth') {
     html += `<label>Expected token</label><input id="f_token" spellcheck="false" value="${esc(b.props.token || '')}"><label>Header name</label><input id="f_header" spellcheck="false" value="${esc(b.props.header || 'X-Auth-Token')}"><div class="text-[11px] text-slate-400 py-1 font-mono">wrong/missing → 401, else continue</div>`;
   }
@@ -811,7 +793,6 @@ function renderInspector() {
   bind('f_body', 'body'); 
   bind('f_json', 'json'); 
   bind('f_path', 'path');
-  bind('f_text', 'text');
   bind('f_as', 'as');
   bind('f_token', 'token');
   bind('f_header', 'header');
@@ -856,7 +837,6 @@ function flowCpp(f) {
     if (b.type === 'respond') lines.push(`  res.status(${b.status || 200}).body("${cppStr(b.body || '')}").send(); // ends flow`);
     if (b.type === 'json') lines.push(`  res.json(R"(${b.json || '{}'})").send(); // ends flow`);
     if (b.type === 'file') lines.push(`  res.file("${cppStr(b.path || '')}").send(); // ends flow`);
-    if (b.type === 'hash') lines.push(`  auto ${b.as || 'hash'} = sha256("${cppStr(b.text || '')}"); // chain`);
     if (b.type === 'auth') lines.push(`  if (req.header_or("${cppStr(b.header || 'X-Auth-Token')}") != "${cppStr(b.token || '')}") return res.status(401).json(...).send();`);
     if (b.type === 'counter') lines.push(`  auto n = kv.incr("${cppStr(b.name || 'visits')}", ${b.step || '1'}); // persists`);
     if (b.type === 'kvSet') lines.push(`  kv.set("${cppStr(b.key || '')}", "${cppStr(b.value || '')}");`);

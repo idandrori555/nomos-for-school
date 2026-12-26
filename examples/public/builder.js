@@ -13,7 +13,6 @@ function defaults(type) {
   if (type === 'respond') return { status: '200', body: 'Hello {{params.name}}!' };
   if (type === 'json') return { json: '{"hello":"{{params.name}}"}' };
   if (type === 'file') return { path: 'public/index.html' };
-  if (type === 'hash') return { text: '{{query.pass}}', as: 'hash' };
   if (type === 'auth') return { token: 'secret123', header: 'X-Auth-Token' };
   if (type === 'counter') return { name: 'visits', step: '1' };
   if (type === 'kvSet') return { key: 'greeting', value: 'Hello {{params.name}}!' };
@@ -33,7 +32,6 @@ function summary(b) {
   if (b.type === 'respond') return `${b.props.status || 200} · ${String(b.props.body || '').slice(0, 90)}`;
   if (b.type === 'json') return String(b.props.json || '').slice(0, 120);
   if (b.type === 'file') return String(b.props.path || '');
-  if (b.type === 'hash') return `sha256(${(b.props.text || '').slice(0, 40)}) → {{${b.props.as || 'hash'}}}`;
   if (b.type === 'auth') return `require ${b.props.header || 'X-Auth-Token'} == ${(b.props.token || '').slice(0, 24)}`;
   if (b.type === 'counter') return `${b.props.name || 'visits'} += ${b.props.step || '1'}`;
   if (b.type === 'kvSet') return `${b.props.key || '?'} = ${String(b.props.value || '').slice(0, 50)}`;
@@ -145,7 +143,6 @@ function renderInspector() {
   if (b.type === 'respond') html += `<div class="row2"><div><label>status</label><input id="f_status" inputmode="numeric" value="${esc(b.props.status || '200')}"></div><div><label>&nbsp;</label><div class="muted" style="padding:9px 0">terminal · sends text</div></div></div><label>body — {{params.x}} {{query.y}} allowed</label><textarea id="f_body">${esc(b.props.body || '')}</textarea>`;
   if (b.type === 'json') html += `<label>json body</label><textarea id="f_json" spellcheck="false">${esc(b.props.json || '')}</textarea>`;
   if (b.type === 'file') html += `<label>file path (inside public/)</label><input id="f_path" spellcheck="false" value="${esc(b.props.path || '')}">`;
-  if (b.type === 'hash') html += `<label>SHA-256 input</label><textarea id="f_text" spellcheck="false">${esc(b.props.text || '')}</textarea><label>Store hex as</label><input id="f_as" value="${esc(b.props.as || 'hash')}">`;
   if (b.type === 'auth') html += `<label>Expected token</label><input id="f_token" value="${esc(b.props.token || '')}"><label>Header name</label><input id="f_header" value="${esc(b.props.header || 'X-Auth-Token')}">`;
   if (b.type === 'counter') html += `<label>Counter name</label><input id="f_name" value="${esc(b.props.name || 'visits')}"><label>Step</label><input id="f_step" value="${esc(b.props.step || '1')}">`;
   if (b.type === 'kvSet') html += `<label>Key</label><input id="f_key" value="${esc(b.props.key || '')}"><label>Value</label><textarea id="f_value">${esc(b.props.value || '')}</textarea>`;
@@ -159,7 +156,7 @@ function renderInspector() {
   box.innerHTML = html;
   const bind = (id, key) => { const el = $(id); if (el) el.oninput = () => { b.props[key] = el.value; saveDraft(); renderPreviews(); refreshSummaries(); }; };
   bind('f_message', 'message'); bind('f_status', 'status'); bind('f_body', 'body'); bind('f_json', 'json'); bind('f_path', 'path');
-  bind('f_text', 'text'); bind('f_as', 'as'); bind('f_token', 'token'); bind('f_header', 'header');
+  bind('f_as', 'as'); bind('f_token', 'token'); bind('f_header', 'header');
   bind('f_name', 'name'); bind('f_step', 'step'); bind('f_key', 'key'); bind('f_value', 'value'); bind('f_default', 'default');
   bind('f_url', 'url'); bind('f_status2', 'status'); bind('f_expected', 'expected'); bind('f_ms', 'ms');
   bind('f_min', 'min'); bind('f_max', 'max');
@@ -189,7 +186,6 @@ function flowCpp(f) {
     if (b.type === 'respond') lines.push(`  res.status(${b.status || 200}).body("${cppStr(b.body || '')}").send(); // ends flow`);
     if (b.type === 'json') lines.push(`  res.json(R"(${b.json || '{}'})").send(); // ends flow`);
     if (b.type === 'file') lines.push(`  res.file("${cppStr(b.path || '')}").send(); // ends flow`);
-    if (b.type === 'hash') lines.push(`  auto ${b.as || 'hash'} = sha256("${cppStr(b.text || '')}");`);
     if (b.type === 'auth') lines.push(`  if (req.header_or("${cppStr(b.header || 'X-Auth-Token')}") != "${cppStr(b.token || '')}") return 401;`);
     if (b.type === 'counter') lines.push(`  auto n = kv.incr("${cppStr(b.name || 'visits')}", ${b.step || '1'});`);
     if (b.type === 'kvSet') lines.push(`  kv.set("${cppStr(b.key || '')}", "...");`);

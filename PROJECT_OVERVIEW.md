@@ -19,8 +19,8 @@ Nomos is an **ultra-lightweight HTTP web framework for C++23** whose stated goal
 - Optional **HTTPS/TLS** support via OpenSSL (`NOMOS_ENABLE_TLS` + `app.listen_https`).
 - A **visual Flow Builder** web UI that compiles drag-and-drop blocks into routes that
   are executed at runtime by a C++ "flow engine" (no recompilation required).
-- A tiny hand-written JSON parser, a persistent key/value store, and an inline SHA-256
-  implementation used by the builder's blocks.
+- A tiny hand-written JSON parser and a persistent key/value store used by the
+  builder's blocks.
 
 - **Language:** C++23 (`std::expected`, `std::format`, `std::jthread`, `std::stop_token`).
 - **License:** MIT (Copyright 2026 Idan Drori).
@@ -46,7 +46,6 @@ Nomos is an **ultra-lightweight HTTP web framework for C++23** whose stated goal
 | Static files | `Response::file` | Reads whole file into memory; MIME by extension |
 | Visual builder | `flow/` engine + `examples/public/*` | JSON-defined flows executed at runtime |
 | Persistence | `data/flows.json`, `data/kv.json` | Hand-rolled JSON; no external deps |
-| Crypto | Inline SHA-256 in `src/flow.cpp` | Used by the `hash` flow block (64-char hex output) |
 | Tests | Catch2 (`tests/`) | Parser + thread pool only |
 | CI | GitHub Actions | Ubuntu + g++-14 (default HTTP build) |
 
@@ -341,7 +340,6 @@ Public surface:
 - `FlowExecutor`:
   - `render_template(tmpl, req, params, vars={})`.
   - `execute(flow, req, res, params)`.
-  - `sha256_hex(input)` — dependency-free SHA-256.
 
 ---
 
@@ -660,7 +658,6 @@ Replaces `{{...}}` placeholders:
 | `{{query.x}}` | `req.query_param(x)` |
 | `{{header.x}}` | `req.header_or(x)` |
 | `{{vars.x}}` | execution `vars` map |
-| `{{hash}}` | `vars["hash"]` |
 | `{{counter.x}}` | `vars["counter.x"]` |
 | `{{name}}` (bare) | `vars[name]`, else the literal placeholder text |
 
@@ -676,7 +673,6 @@ Iterates blocks in order. `vars` accumulates values from earlier blocks.
 | Type | Behavior |
 |------|----------|
 | `log` | Prints rendered `message` (default `[flow <id>]`) to stdout |
-| `hash` | `sha256_hex(render(text))`; stores under `as` (default `hash`) and `hash` |
 | `auth` / `requireToken` | Compares token from header (default `X-Auth-Token`), then query, then cookie; on mismatch/empty expected -> `401 {"ok":false,"error":"unauthorized"}` and stop |
 | `counter` | `KvStore::incr(name, step)` (step clamped ±1,000,000; 0 -> 1); stores `counter.<name>` and `<name>` |
 | `kvSet` (`kvset`,`set`) | Stores rendered key/value in KvStore and `vars` |
@@ -698,25 +694,6 @@ Iterates blocks in order. `vars` accumulates values from earlier blocks.
 | `file` | `res.file(render(path))` then send; default `public/index.html` |
 
 If no terminal block runs, it sends a safety response: `200 "ok"`.
-
-### 12.6 `FlowExecutor::sha256_hex` (lines 696–775)
-
-A compact FIPS-180 SHA-256:
-
-- Standard 64 round constants `K`.
-- Message padding (`0x80`, zero pad to 56 mod 64, 64-bit big-endian length).
-- Eight working words initialized to the SHA-256 IV.
-- Per-block message schedule and compression (`rotr`, `ch`, `maj`, `Σ0`, `Σ1`).
-- Hex output loop (lines 765–772):
-
-  ```cpp
-  for (unsigned v : h)
-    for (int i = 7; i >= 0; --i)
-      out.push_back(HEX[(v >> (i * 4)) & 0xF]);
-  ```
-
-  Emits exactly 8 hex characters per 32-bit word (64 lowercase hex characters total).
-  *(The earlier duplicate-nibble / shift-by-32 bug has been fixed.)*
 
 ---
 
@@ -801,7 +778,7 @@ A minimal static "Hello World" page, served at `/html`.
 
 ### 14.4 Builder block palette (both variants)
 
-`log`, `respond`, `json`, `file`, `hash`, `auth`, `counter`, `kvSet`, `kvGet`,
+`log`, `respond`, `json`, `file`, `auth`, `counter`, `kvSet`, `kvGet`,
 `redirect`, `echo`, `requireQuery`, `requireHeader`, `delay`, `time`, `random`.
 Each maps to a corresponding `FlowExecutor` branch (see section 12.5).
 
@@ -982,7 +959,6 @@ Does not test routing, sockets, response building, flows, KV, or SHA-256.
 | `FlowStore::to_json` | Serialize for the GUI |
 | `FlowExecutor::render_template` | `{{...}}` substitution |
 | `FlowExecutor::execute` | Run blocks |
-| `FlowExecutor::sha256_hex` | SHA-256 helper |
 
 ---
 
@@ -1001,4 +977,4 @@ Does not test routing, sockets, response building, flows, KV, or SHA-256.
 
 ---
 
-*End of document. Updated to reflect optional OpenSSL HTTPS/TLS support, `examples/main.cpp` env-var configuration, and the fixed `sha256_hex` implementation.*
+*End of document. Updated to reflect optional OpenSSL HTTPS/TLS support and `examples/main.cpp` env-var configuration.*

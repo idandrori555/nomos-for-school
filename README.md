@@ -24,7 +24,7 @@ Chain global and prefix-scoped middleware (`app.use("/api", fn)`) in registratio
 Build responses fluently with `status()`, `header()`, `headers()`, `body()`, `json()`, `file()`, `redirect()`, and `send_status()`.
 
 ### Visual Flow Builder
-Run the example server and open `/builder` to assemble HTTP endpoints visually from chainable blocks (logging, SHA-256 hashing, token auth, persistent counters, key/value storage, guards, delays, timestamps, randomness, JSON/file/redirect/echo responses) persisted to `data/flows.json`.
+Run the example server and open `/builder` to assemble HTTP endpoints visually from chainable blocks (logging, token auth, persistent counters, key/value storage, guards, delays, timestamps, randomness, JSON/file/redirect/echo responses) persisted to `data/flows.json`.
 
 ### Zero Core Dependencies & Cross-Platform
 Pure C++23 using POSIX sockets on Linux and Winsock on Windows. Catch2 is fetched automatically via CMake only for building unit tests.
@@ -271,11 +271,10 @@ Fluent builder passed to handlers:
 
 - `FlowStore`: thread-safe in-memory store with `save()`, `list()`, `remove()`, `find_match()`, `to_json()`, `load_default()`, `save_default()`, `load_from_file()`, `save_to_file()`, and tolerant JSON parsers `parse_json()` / `parse_many()`.
 - `FlowExecutor`:
-  - `render_template()` — replaces `{{method}}`, `{{path}}`, `{{body}}`, `{{params.*}}`, `{{query.*}}`, `{{header.*}}`, `{{vars.*}}`, `{{hash}}`, `{{counter.*}}`, and bare `{{var}}` tokens.
+  - `render_template()` — replaces `{{method}}`, `{{path}}`, `{{body}}`, `{{params.*}}`, `{{query.*}}`, `{{header.*}}`, `{{vars.*}}`, `{{counter.*}}`, and bare `{{var}}` tokens.
   - `execute()` — runs ordered blocks:
-    - **Chain blocks:** `log`, `hash`, `auth`, `counter`, `kvSet`, `kvGet`, `delay`, `time`, `random`, `requireQuery`, `requireHeader`
+    - **Chain blocks:** `log`, `auth`, `counter`, `kvSet`, `kvGet`, `delay`, `time`, `random`, `requireQuery`, `requireHeader`
     - **Terminal blocks:** `respond`, `json`, `file`, `redirect`, `echo`
-  - `sha256_hex()` — dependency-free SHA-256 helper used by the `hash` block.
 
 ---
 
