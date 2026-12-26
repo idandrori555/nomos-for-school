@@ -147,12 +147,10 @@ cmake --build build_debug
 To run the example server over **HTTPS**, build with `-DNOMOS_ENABLE_TLS=ON` and set both `NOMOS_TLS_CERT` and `NOMOS_TLS_KEY`:
 
 ```bash
-# Generate a self-signed certificate for local testing
-openssl req -x509 -newkey rsa:2048 -nodes \
-  -keyout key.pem -out cert.pem -days 1 \
-  -subj "/CN=localhost"
+# Generate a self-signed certificate for local testing (saved to ./certs)
+./scripts/gen_cert.sh
 
-NOMOS_TLS_CERT=cert.pem NOMOS_TLS_KEY=key.pem ./build/nomos_example
+NOMOS_TLS_CERT=certs/cert.pem NOMOS_TLS_KEY=certs/key.pem ./build/nomos_example
 ```
 
 > Browsers will show a certificate warning for self-signed certs—this is expected for local testing. Use `curl -k https://localhost:1234/` or [mkcert](https://github.com/FiloSottile/mkcert) for a locally trusted certificate.
